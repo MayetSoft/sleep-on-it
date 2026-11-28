@@ -1,0 +1,63 @@
+name: deploy
+
+# Checks the site on every pull request, and deploys it to https://sleep.mayetsoft.fr
+# over FTP on every push to main (or when started by hand from the Actions tab).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every site file is in the offline list
+        run: python3 tools/check_offline_list.py
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      # A new cache name on every deploy, so installed copies fetch the new files.
+      - name: Stamp the service worker cache name
+        run: |
+          sed -i -E "s/const CACHE = \"[^\"]+\";/const CACHE = \"sleep-on-it-${GITHUB_SHA::8}\";/" sw.js
+          grep -q "sleep-on-it-${GITHUB_SHA::8}" sw.js
+
+      # Uploads only what changed since the last deploy (state kept in .ftp-deploy-sync-state.json on the server).
+      - name: Upload over FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.DEPLOY_FTP_HOST }}
+          username: ${{ secrets.DEPLOY_FTP_USERNAME }}
+          password: ${{ secrets.DEPLOY_FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ./
+          server-dir: ./
+          exclude: |
+            **/.git*
+            **/.git*/**
+            .github/**
+            docs/**
+            tools/**
+            README.md
+            **/.DS_Store
+
+      - name: The live site answers
+        run: |
+          for path in "" "sw.js" "games/ants/index.html"; do
+            curl --fail --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors \
+              --output /dev/null "https://sleep.mayetsoft.fr/${path}"
+          done
+          curl --fail --silent https://sleep.mayetsoft.fr/sw.js | grep -q "sleep-on-it-${GITHUB_SHA::8}"
