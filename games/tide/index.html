@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111830">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Tide</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #111830; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
+    color: #e6ecfa; background: #1d2747; border: 1px solid #5a6a9a; border-radius: 6px;
+    min-width: 112px; height: 46px; padding: 0 16px; cursor: pointer; }
+  button:active { background: #172040; }
+  button:focus-visible, #home:focus-visible { outline: 2px solid #e6ecfa; outline-offset: 3px; }
+  #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #a3b0d2; text-decoration: none; }
+  #lvl { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 12px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #a3b0d2; }
+  #rules { position: fixed; left: 50%; transform: translateX(-50%); width: min(92vw, 400px); margin: 0;
+    bottom: calc(66px + env(safe-area-inset-bottom)); text-align: center;
+    font: 14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: #c3cde8;
+    text-shadow: 0 0 6px #0a1024, 0 0 2px #0a1024; }
+  #rulesBtn { position: fixed; left: 8px; bottom: calc(10px + env(safe-area-inset-bottom));
+    min-width: 0; height: 44px; padding: 0 10px; font-size: 13px; color: #a3b0d2; background: none; border-color: transparent; }
+  #end { position: fixed; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; justify-content: center; }
+  .hidden { display: none !important; }
+  .gone { visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+<div id="lvl"></div>
+<p id="rules" class="hidden"></p>
+<button id="rulesBtn"><span class="en">rules</span><span class="fr">règles</span></button>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
+<script>
+"use strict";
+const tr = (en, fr) => (window.sleepLang ? sleepLang.tr(en, fr) : en);
+
+// ---------- the breath: six a minute, rising over 4 seconds, falling over 6 ----------
+const RISE = 4, FALL = 6, CYCLE = RISE + FALL;
+const WIN_A = 2.9, WIN_B = 5.9;      // the tap window around the crest (seconds into the breath)
+const swell = p => p < RISE ? 0.5 - 0.5 * Math.cos(Math.PI * p / RISE) : 0.5 + 0.5 * Math.cos(Math.PI * (p - RISE) / FALL);
+const slope = p => p < RISE ? Math.sin(Math.PI * p / RISE) : -Math.sin(Math.PI * (p - RISE) / FALL) * RISE / FALL;
+
+// ---------- seeded random ----------
+function mk(s) {                       // mulberry32, one stream per use
+  s |= 0;
+  return () => {
+    s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function seedFor(n) {                  // a fixed scramble of the level number
+  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+const rint = (r, a, b) => a + Math.floor(r() * (b - a + 1));
+function shuffle(a, r) { for (let i = a.length - 1; i > 0; i--) { const j = rint(r, 0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ---------- levels ----------
+// four kinds of evening, in many places:
+//   shore  - light every lantern along the shore, one per breath
+//   colour - light the lanterns in the order of a small pattern of colours
+//   boats  - bring boats home to their moorings; only the first boat of each line can leave
+//   beam   - turn the lighthouse beam onto every buoy; it turns at most two steps per breath
+const TOTAL = 120;
+const MODES = ["shore", "colour", "boats", "beam"];
+const SCENES = ["harbour", "lake", "pier", "river", "snow", "cove"];
+const REACH = 2;
+
+function blockOrder(list, size, block, salt, memo) {   // a shuffle per block, never the same twice in a row across blocks
+  if (memo[block]) return memo[block];
+  const o = block === 0 ? list.slice() : shuffle(list.slice(), mk(seedFor(salt + block)));
+  if (block > 0) { const prev = blockOrder(list, size, block - 1, salt, memo); if (o[0] === prev[size - 1]) [o[0], o[1]] = [o[1], o[0]]; }
+  return (memo[block] = o);
+}
+const modeMemo = [], sceneMemo = [];
+function modeFor(lv) {
+  if (lv <= 12) return MODES[((lv - 1) / 3) | 0];
+  return blockOrder(MODES, 4, ((lv - 13) >> 2) + 1, 7000, modeMemo)[(lv - 13) % 4];
+}
+const sceneFor = lv => blockOrder(SCENES, 6, ((lv - 1) / 6) | 0, 8000, sceneMemo)[(lv - 1) % 6];
+const hardFor = lv => lv > 12 && lv % 5 === 0;     // every fifth level a little longer or richer
+
+function makeLevel(lv) {
+  const r = mk(seedFor(lv)), mode = modeFor(lv), scene = sceneFor(lv), hard = hardFor(lv);
+  const prog = (lv - 1) / (TOTAL - 1), first = lv <= 12 ? (lv - 1) % 3 : -1;
+  const L = { lv, mode, scene, hard, words: lv <= 12 };
+  if (mode === "shore") {
+    L.n = first >= 0 ? 6 + first : clamp(Math.round(8 + prog * 10 + r() * 2) + (hard ? 2 : 0), 6, 20);
+    // the lanterns come in one to three colours, for the look only: they light from left to right
+    const k = first >= 0 ? 1 : rint(r, 1, 3), cs = shuffle([0, 1, 2, 3], r).slice(0, k);
+    L.col = Array.from({ length: L.n }, () => cs[rint(r, 0, k - 1)]);
+    L.breaths = L.n;
+  } else if (mode === "colour") {
+    const n = first >= 0 ? 6 + first : clamp(Math.round(6 + prog * 6 + r() * 2.5) + (hard ? 2 : 0), 6, 14);
+    let k, m;                                       // k colours in a motif of length m
+    if (first >= 0) { k = 2; m = 2; }
+    else { k = clamp(2 + (r() < 0.3 + prog * 0.7 ? 1 : 0) + (prog > 0.5 && r() < prog - 0.3 ? 1 : 0) + (hard ? 1 : 0), 2, 4); m = clamp(k + (r() < 0.25 + prog * 0.5 ? 1 : 0), 2, 4); }
+    const colours = shuffle([0, 1, 2, 3], r).slice(0, k), motif = colours.slice();
+    while (motif.length < m) motif.splice(rint(r, 1, motif.length), 0, colours[rint(r, 0, k - 1)]);
+    for (let i = 1; i < motif.length; i++) if (motif[i] === motif[i - 1] && motif.length > 2) { const j = (i + 1) % motif.length; [motif[i], motif[j]] = [motif[j], motif[i]]; }
+    L.n = n; L.motif = motif;
+    L.order = Array.from({ length: n }, (_, i) => motif[i % m]);
+    // the lanterns hold exactly the colours of the order, mixed along the shore
+    let col;
+    do col = shuffle(L.order.slice(), r); while (n > 2 && col.every((c, i) => c === L.order[i]));
+    L.col = col;
+    L.breaths = n;
+  } else if (mode === "boats") {
+    makeBoats(L, r, first, prog, hard);
+  } else {
+    makeBeam(L, r, first, prog, hard);
+  }
+  return L;
+}
+
+// boats: the moorings ask for colours in turn, nearest the shore first; lines of boats wait at sea
+function makeBoats(L, r, first, prog, hard) {
+  const n = first >= 0 ? 6 + first : clamp(Math.round(6 + prog * 5 + r() * 1.5) + (hard ? 1 : 0), 6, 12);
+  let lanes = first >= 0 ? 2 + (first > 0 ? 1 : 0) : clamp(2 + (r() < 0.4 + prog ? 1 : 0) + (prog > 0.45 && r() < prog ? 1 : 0), 2, 4);
+  lanes = Math.max(lanes, Math.ceil(n / 3));
+  const k = first >= 0 ? 2 : clamp(2 + (r() < 0.35 + prog ? 1 : 0) + (prog > 0.5 && r() < prog - 0.2 ? 1 : 0), 2, 4);
+  const colours = shuffle([0, 1, 2, 3], r).slice(0, k);
+  for (let a = 0; a < 400; a++) {
+    const seq = Array.from({ length: n }, (_, i) => colours[i < k ? i : rint(r, 0, k - 1)]);
+    shuffle(seq, r);
+    const lane = Array.from({ length: lanes }, () => []);
+    let ok = true;
+    for (let i = 0; i < n; i++) {                   // dealt in the order the moorings ask: one way home always exists
+      const room = lane.map((l, j) => j).filter(j => lane[j].length < 3);
+      const empty = room.filter(j => !lane[j].length), left = n - i;
+      const pick = empty.length >= left ? empty : room;
+      if (!pick.length) { ok = false; break; }
+      lane[pick[rint(r, 0, pick.length - 1)]].push(seq[i]);
+    }
+    if (!ok || lane.some(l => !l.length)) continue;
+    const check = boatsCheck(seq, lane);
+    if (!check.deadEnd && (a > 300 || check.choices > 0 || n <= 6)) {
+      L.n = n; L.order = seq; L.lanes = lane; L.col = seq; L.breaths = n; L.tries = a + 1;
+      return;
+    }
+  }
+  // a plain fallback with no choices to get wrong: one line per colour run
+  const seq = Array.from({ length: n }, (_, i) => colours[i % k]);
+  const lane = Array.from({ length: lanes }, () => []);
+  seq.forEach((c, i) => lane[i % lanes].push(c));
+  L.n = n; L.order = seq; L.lanes = lane; L.col = seq; L.breaths = n; L.tries = -1;
+}
+// visits every position the player can reach; says whether any of them leaves no way forward
+function boatsCheck(seq, lanes) {
+  const seen = new Set(); let deadEnd = false, choices = 0;
+  const go = pos => {
+    const key = pos.join(","); if (seen.has(key)) return; seen.add(key);
+    const next = pos.reduce((a, b) => a + b, 0); if (next === seq.length) return;
+    const moves = [];
+    for (let j = 0; j < lanes.length; j++) if (pos[j] < lanes[j].length && lanes[j][pos[j]] === seq[next]) moves.push(j);
+    if (!moves.length) { deadEnd = true; return; }
+    if (moves.length > 1) choices++;
+    for (const j of moves) { const p = pos.slice(); p[j]++; go(p); }
+  };
+  go(lanes.map(() => 0));
+  return { deadEnd, choices };
+}
+
+// beam: buoys and rocks in a fan around the lighthouse; gaps between buoys stay within the beam's reach
+function makeBeam(L, r, first, prog, hard) {
+  const b = first >= 0 ? 6 + first : clamp(Math.round(6 + prog * 2.5 + r()) + (hard ? 1 : 0), 6, 9);
+  for (let a = 0; a < 200; a++) {
+    const notch = [1];
+    for (let i = 1; i < b; i++) { if (r() < 0.3 + prog * 0.35 && notch.length + (b - i) < 11) notch.push(0); notch.push(1); }
+    if (r() < 0.5 && notch.length < 11) notch.unshift(0);
+    if (r() < 0.5 && notch.length < 11) notch.push(0);
+    const M = notch.length;
+    if (M < 7 && first < 0) continue;
+    const start = rint(r, 0, M - 1);
+    const best = beamSolve(notch, start);
+    if (best < 0 || best > 18) continue;
+    L.notch = notch; L.start = start; L.n = b; L.breaths = best; L.col = new Array(b).fill(0);
+    return;
+  }
+  L.notch = new Array(b).fill(1); L.start = 0; L.n = b; L.breaths = b; L.col = new Array(b).fill(0);
+}
+// the fewest breaths that light every buoy (breadth-first over beam position and lit buoys); -1 if none
+function beamSolve(notch, start) {
+  const M = notch.length, ids = [];
+  let count = 0;
+  notch.forEach((v, i) => { if (v) ids[i] = count++; });
+  const all = (1 << count) - 1;
+  const dist = new Map(), q = [[start, 0]]; dist.set(start * 4096, 0);
+  while (q.length) {
+    const [p, m] = q.shift(), d = dist.get(p * 4096 + m);
+    if (m === all) return d;
+    for (let t = Math.max(0, p - REACH); t <= Math.min(M - 1, p + REACH); t++) {
+      if (!notch[t]) continue;
+      const m2 = m | (1 << ids[t]), key = t * 4096 + m2;
+      if (!dist.has(key)) { dist.set(key, d + 1); q.push([t, m2]); }
+    }
+  }
+  return -1;
+}
+
+// ---------- look ----------
+const BG = "#111830";
+const LIGHT = ["#ffcf5a", "#ff8fa6", "#5fe2d2", "#b8a0ff"];          // gold, rose, sea green, violet
+const DARKL = ["#4a3c1e", "#4d2a36", "#1d4a49", "#3a3160"];
+const SCENE = {
+  harbour: { sky: ["#0d1430", "#2b3b6b"], water: ["#1d2e56", "#0b142c"], far: "#18213a", land: "#141b2f", shore: "#2c3658", moon: [0.2, 0.13, 17, "#f4ecd2"] },
+  lake:    { sky: ["#0c182e", "#2a4768"], water: ["#1a3757", "#0a182b"], far: "#22395a", land: "#13212f", shore: "#3b3a3a", moon: [0.78, 0.12, 15, "#eef2e4"] },
+  pier:    { sky: ["#0b1129", "#2b3263"], water: ["#182a50", "#0a1330"], far: "#1a2244", land: "#151b35", shore: "#4a3b34", moon: [0.68, 0.17, 19, "#f6edd6"] },
+  river:   { sky: ["#111633", "#383d6e"], water: ["#1d2c55", "#0c1430"], far: "#20264a", land: "#161b36", shore: "#2a3156", moon: [0.3, 0.1, 14, "#f2eedc"] },
+  snow:    { sky: ["#18223f", "#4a5a80"], water: ["#283c62", "#111c38"], far: "#4b5a82", land: "#5d6c94", shore: "#8592b4", moon: [0.75, 0.15, 16, "#e9eef8"], snow: true },
+  cove:    { sky: ["#141330", "#4a3a6e"], water: ["#232c58", "#0d1230"], far: "#211d3e", land: "#1b1834", shore: "#2c2848", moon: [0.32, 0.27, 26, "#f6dfb0"] },
+};
+const TEXT = "#e6ecfa", MUTED = "#a3b0d2", SOFT = "#ffd9c9";
+
+// ---------- dom ----------
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+const lvlLabel = document.getElementById("lvl"), rulesText = document.getElementById("rules");
+const rulesBtn = document.getElementById("rulesBtn"), endBox = document.getElementById("end"), nextBtn = document.getElementById("next");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const saved = {
+  get() { try { return parseInt(localStorage.getItem("tide.level"), 10) || 1; } catch (e) { return 1; } },
+  set(n) { try { localStorage.setItem("tide.level", String(n)); } catch (e) {} },
+};
+
+const RULES = {
+  shore: () => tr("breathe in as the boat rises, out as it falls.<br>at the top of each swell, when the boat's lantern glows, tap to light a lantern on the shore.",
+    "inspirez quand la barque monte, expirez quand elle descend.<br>en haut de chaque vague, quand sa lanterne brille, touchez l'écran pour allumer une lanterne sur la rive."),
+  colour: () => tr("light the lanterns in the order of the colours shown at the top, again and again: one lantern per breath, tapped at the top of the swell.",
+    "allumez les lanternes dans l'ordre des couleurs montré en haut, encore et encore : une lanterne par respiration, touchée en haut de la vague."),
+  boats: () => tr("bring the boats home, one per breath: tap a boat at the top of the swell. each mooring waits for its colour, nearest the shore first, and only the first boat of each line can leave.",
+    "ramenez les bateaux au port, un par respiration : touchez un bateau en haut de la vague. chaque amarre attend sa couleur, la plus proche de la rive d'abord, et seul le premier bateau de chaque file peut partir."),
+  beam: () => tr("turn the lighthouse beam onto every buoy to light it: tap a buoy at the top of the swell. the beam turns two steps at most per breath; the ringed buoys are within reach.",
+    "tournez le faisceau du phare vers chaque bouée pour l'allumer : touchez une bouée en haut de la vague. le faisceau tourne de deux crans au plus par respiration ; les bouées cerclées sont à sa portée."),
+};
+
+// ---------- state ----------
+const T0 = performance.now();
+let level = clamp(saved.get(), 1, TOTAL);
+let L, lit, next, pos, docked, beamAt, beamFrom, beamT0, moving, sparks, notes, ripples, state, doneAt, usedBreath, amp = 0.6, ampTarget = 1;
+let W, H, dpr, pw, px, hy, A, by, bx, mastH, lanesTop, lanesBottom, flakes = [], stars = [], dirtyLayout = true;
+
+function newLevel(lv) {
+  level = lv;
+  L = makeLevel(lv);
+  lvlLabel.textContent = lv + " / " + TOTAL;
+  lit = new Array(L.n).fill(false); next = 0; docked = new Array(L.n).fill(false);
+  pos = L.lanes ? L.lanes.map(() => 0) : null;
+  beamAt = L.start || 0; beamFrom = beamAt; beamT0 = -1e9; L.reached = new Set();
+  moving = []; sparks = []; notes = []; ripples = [];
+  state = "play"; doneAt = 0; usedBreath = -1; ampTarget = 1;
+  endBox.classList.add("hidden"); rulesBtn.classList.remove("gone");
+  rulesText.innerHTML = RULES[L.mode]();
+  rulesText.classList.toggle("hidden", !(lv <= 12 && (lv - 1) % 3 === 0));
+  makeStars(); layout();
+}
+
+// ---------- time ----------
+const clock = now => (now - T0) / 1000;
+const breathOf = now => Math.floor(clock(now) / CYCLE);
+const phaseOf = now => clock(now) % CYCLE;
+const inWindow = now => { const p = phaseOf(now); return p >= WIN_A && p <= WIN_B; };
+const canAct = now => state === "play" && inWindow(now) && usedBreath !== breathOf(now);
+
+// ---------- layout ----------
+function layout() {
+  W = innerWidth; H = innerHeight; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+  pw = Math.min(W, 540); px = (W - pw) / 2;
+  hy = Math.round(clamp(H * 0.4, 170, 380));
+  A = Math.round(clamp(H * 0.072, 36, 66));
+  by = Math.round(Math.min(H * 0.78, H - 150));
+  bx = Math.round(px + pw * 0.5);
+  mastH = 40;
+  lanesTop = hy + 58; lanesBottom = by - A - mastH - 14;
+  flakes = [];
+  const r = mk(4242);
+  for (let i = 0; i < 70; i++) flakes.push({ x: r() * W, y: r() * H, s: 1 + r() * 1.8, v: 6 + r() * 9, ph: r() * 6 });
+}
+function makeStars() {
+  const r = mk(seedFor(1000 + L.lv));
+  stars = [];
+  L.moonShift = (r() - 0.5) * 0.16;
+  for (let i = 0; i < 46; i++) stars.push({ x: r(), y: r() * r(), s: r() < 0.15 ? 2 : 1, a: 0.45 + r() * 0.5 });
+}
+
+// positions of the things on screen, in css pixels
+function lanternXY(i) {
+  const n = L.n, two = n > 7, front = two ? Math.ceil(n / 2) : n;
+  if (i < front) return { x: px + pw * (i + 0.5) / front, y: hy - 30, r: 7, row: 0 };
+  const j = i - front, m = n - front;
+  return { x: px + pw * (j + 0.5) / m, y: hy - 70, r: 6, row: 1 };
+}
+const postXY = i => ({ x: px + pw * (i + 0.5) / L.n, y: hy - 4 });
+function laneXY(l, d) {
+  const rowH = Math.min(48, (lanesBottom - lanesTop) / 3);
+  return { x: px + pw * (l + 0.5) / L.lanes.length, y: lanesTop + d * rowH };
+}
+function notchXY(j) {
+  const M = L.notch.length, a = (92 + (176 - 92) * j / (M - 1)) * Math.PI / 180, f = j % 2 ? 0.7 : 1;
+  const cx = px + pw * 0.86, rx = pw * 0.76, ry = Math.max(80, lanesBottom - hy - 8);
+  return { x: cx + Math.cos(a) * rx * f, y: hy + 6 + Math.sin(a) * ry * f };
+}
+const lampXY = () => ({ x: px + pw * 0.86, y: hy - 92 });
+function boatY(now) {
+  const p = phaseOf(now);
+  return by - A * amp * swell(p);
+}
+const boatLamp = now => ({ x: bx + 12, y: boatY(now) - mastH + 4 });
+
+// ---------- actions ----------
+function spend(now) { usedBreath = breathOf(now); }
+function finishCheck(now) {
+  if (next >= L.n && state === "play") {
+    state = "ending"; saved.set(level % TOTAL + 1);   // progress is kept the moment the level is done
+  }
+}
+function soft(kind, i, now) { notes.push({ kind, i, t0: now }); }
+function sparkTo(now, x, y, k, then) {
+  const from = boatLamp(now), dur = calm.matches ? 0 : 1700;
+  sparks.push({ x0: from.x, y0: from.y, x1: x, y1: y, k, t0: now, dur, then });
+}
+
+function tap(x, y, now) {
+  if (state !== "play") return;
+  if (!canAct(now)) { ripples.push({ x, y, t0: now }); return; }
+  if (L.mode === "shore") {
+    const i = next++; spend(now);
+    const p = lanternXY(i);
+    sparkTo(now, p.x, p.y, 0, () => { lit[i] = true; });
+    finishCheck(now); return;
+  }
+  if (L.mode === "colour") {
+    let best = -1, bd = 30 * 30;
+    for (let i = 0; i < L.n; i++) {
+      if (lit[i]) continue;
+      const p = lanternXY(i), d = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (d < bd && !sparks.some(s => s.i === i)) { bd = d; best = i; }
+    }
+    if (best < 0) { ripples.push({ x, y, t0: now }); return; }
+    if (L.col[best] !== L.order[next]) { soft("lantern", best, now); soft("motif", next % L.motif.length, now); return; }
+    next++; spend(now);
+    const p = lanternXY(best);
+    sparkTo(now, p.x, p.y, L.col[best], () => { lit[best] = true; });
+    sparks[sparks.length - 1].i = best;
+    finishCheck(now); return;
+  }
+  if (L.mode === "boats") {
+    let hit = null;
+    for (let l = 0; l < L.lanes.length; l++) for (let d = pos[l]; d < L.lanes[l].length; d++) {
+      const q = laneXY(l, d - pos[l]);
+      if (Math.abs(q.x - x) < Math.min(42, pw / L.lanes.length / 2) && Math.abs(q.y - 4 - y) < 22) hit = { l, d };
+    }
+    if (!hit) { ripples.push({ x, y, t0: now }); return; }
+    if (hit.d !== pos[hit.l]) { soft("boat", hit.l * 10 + (hit.d - pos[hit.l]), now); soft("front", hit.l, now); return; }
+    const c = L.lanes[hit.l][hit.d];
+    if (c !== L.order[next]) { soft("boat", hit.l * 10, now); soft("post", next, now); return; }
+    const from = laneXY(hit.l, 0), m = next++;
+    pos[hit.l]++; spend(now);
+    moving.push({ c, m, l: hit.l, x0: from.x, y0: from.y, t0: now, dur: calm.matches ? 0 : 3200 });
+    finishCheck(now); return;
+  }
+  // beam
+  let best = -1, bd = 32 * 32;
+  for (let j = 0; j < L.notch.length; j++) {
+    if (!L.notch[j]) continue;
+    const p = notchXY(j), d = (p.x - x) ** 2 + (p.y - y) ** 2;
+    if (d < bd) { bd = d; best = j; }
+  }
+  if (best < 0) { ripples.push({ x, y, t0: now }); return; }
+  if (Math.abs(best - beamAt) > REACH) { soft("buoy", best, now); soft("reach", 0, now); return; }
+  spend(now);
+  beamFrom = beamPos(now); beamAt = best; beamT0 = now;
+  const id = buoyId(best);
+  L.arrive = { id, at: now + (calm.matches ? 0 : 2000) };
+  L.reached.add(id);
+  if (L.reached.size >= L.n) { state = "ending"; saved.set(level % TOTAL + 1); }
+}
+const buoyId = j => { let k = 0; for (let i = 0; i < j; i++) k += L.notch[i]; return k; };
+function beamPos(now) {                // fractional notch the beam points at
+  const t = calm.matches ? 1 : clamp((now - beamT0) / 2000, 0, 1), e = 0.5 - 0.5 * Math.cos(Math.PI * t);
+  return beamFrom + (beamAt - beamFrom) * e;
+}
+
+// ---------- update ----------
+let lastNow = 0;
+function update(now) {
+  const dt = Math.min(0.2, (now - (lastNow || now)) / 1000); lastNow = now;
+  amp += (ampTarget - amp) * Math.min(1, dt / 2.2);
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i];
+    if (now - s.t0 >= s.dur) { s.then(); sparks.splice(i, 1); }
+  }
+  for (let i = moving.length - 1; i >= 0; i--) {
+    const b = moving[i];
+    if (now - b.t0 >= b.dur) { docked[b.m] = true; lit[b.m] = true; moving.splice(i, 1); }
+  }
+  if (L.arrive && now >= L.arrive.at) { lit[L.arrive.id] = true; L.arrive = null; }
+  notes = notes.filter(n => now - n.t0 < 1600);
+  ripples = ripples.filter(r => now - r.t0 < 1200);
+  if (state === "ending" && !sparks.length && !moving.length && !L.arrive) {
+    state = "settled"; doneAt = now; ampTarget = 0.28;
+    rulesText.classList.add("hidden"); rulesBtn.classList.add("gone");
+    setTimeout(() => {
+      if (state === "settled") { endBox.classList.remove("hidden"); nextBtn.focus({ preventScroll: true }); }
+    }, calm.matches ? 600 : 3800);
+  }
+}
+
+// ---------- drawing ----------
+function shapePath(k, x, y, r) {
+  ctx.beginPath();
+  if (k === 0) ctx.arc(x, y, r, 0, Math.PI * 2);
+  else if (k === 1) { ctx.moveTo(x, y - r * 1.3); ctx.lineTo(x + r * 1.1, y); ctx.lineTo(x, y + r * 1.3); ctx.lineTo(x - r * 1.1, y); ctx.closePath(); }
+  else if (k === 2) { const s = r * 0.92; ctx.rect(x - s, y - s, s * 2, s * 2); }
+  else { ctx.moveTo(x, y - r * 1.25); ctx.lineTo(x + r * 1.2, y + r * 0.9); ctx.lineTo(x - r * 1.2, y + r * 0.9); ctx.closePath(); }
+}
+function glow(x, y, rad, colour, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+  g.addColorStop(0, colour); g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.globalAlpha = a; ctx.fillStyle = g; ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2); ctx.globalAlpha = 1;
+}
+function lamp(x, y, r, k, on) {
+  if (on) glow(x, y, r * 4.2, LIGHT[k], 0.42);
+  shapePath(k, x, y, r);
+  ctx.fillStyle = on ? LIGHT[k] : DARKL[k]; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = on ? "#fff6e0" : LIGHT[k]; ctx.globalAlpha = on ? 0.7 : 0.95; ctx.stroke(); ctx.globalAlpha = 1;
+}
+function ring(x, y, r, colour, a, width) {
+  ctx.globalAlpha = a; ctx.strokeStyle = colour; ctx.lineWidth = width || 2;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+}
+const noteAlpha = (n, now) => Math.sin(Math.PI * clamp((now - n.t0) / 1600, 0, 1)) * 0.9;
+
+function drawSky(S) {
+  const g = ctx.createLinearGradient(0, 0, 0, hy);
+  g.addColorStop(0, S.sky[0]); g.addColorStop(1, S.sky[1]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, hy + 2);
+  for (const s of stars) {
+    ctx.globalAlpha = s.a * (S.snow ? 0.5 : 1); ctx.fillStyle = "#e9eefc";
+    ctx.fillRect(Math.round(s.x * W), Math.round(36 + s.y * (hy - 140)), s.s, s.s);
+  }
+  ctx.globalAlpha = 1;
+  const [mx, my, mr, mc] = S.moon, x = px + pw * (mx + L.moonShift), y = 104 + (hy - 200) * my;
+  glow(x, y, mr * 4, mc, 0.22);
+  ctx.fillStyle = mc; ctx.beginPath(); ctx.arc(x, y, mr, 0, Math.PI * 2); ctx.fill();
+  return { x, y };
+}
+function drawLand(S, now) {
+  const r = mk(seedFor(2000 + L.lv));
+  // scene features behind the land band
+  ctx.fillStyle = S.far;
+  if (L.scene === "lake") {
+    ctx.beginPath(); ctx.moveTo(0, hy - 40);
+    for (let i = 0, x = 0; x < W + 120; i++) { const w = 90 + r() * 110, h = 70 + r() * 90; ctx.lineTo(x + w / 2, hy - 40 - h); ctx.lineTo(x + w, hy - 40); x += w * 0.8; }
+    ctx.lineTo(W, hy); ctx.lineTo(0, hy); ctx.fill();
+    ctx.fillStyle = S.land;
+    for (let x = 0; x < W; x += 14 + r() * 16) { const h = 18 + r() * 26; ctx.beginPath(); ctx.moveTo(x, hy - 44); ctx.lineTo(x + 7, hy - 44 - h); ctx.lineTo(x + 14, hy - 44); ctx.fill(); }
+  } else if (L.scene === "harbour") {
+    for (let x = -10; x < W; ) {
+      const w = 26 + r() * 30, h = 22 + r() * 40;
+      ctx.fillStyle = S.far; ctx.fillRect(x, hy - 46 - h, w, h + 4);
+      ctx.beginPath(); ctx.moveTo(x - 2, hy - 46 - h); ctx.lineTo(x + w / 2, hy - 58 - h); ctx.lineTo(x + w + 2, hy - 46 - h); ctx.fill();
+      for (let k = 0; k < 2; k++) if (r() < 0.45) { ctx.fillStyle = "#e9b85c"; ctx.globalAlpha = 0.75; ctx.fillRect(x + 6 + k * (w / 2 - 2), hy - 40 - h * 0.7, 4, 5); ctx.globalAlpha = 1; }
+      x += w + 2 + r() * 8;
+    }
+  } else if (L.scene === "river") {
+    for (let x = 0; x < W; x += 18 + r() * 30) { const h = 40 + r() * 60; ctx.beginPath(); ctx.ellipse(x, hy - 46 - h / 2, 7 + r() * 4, h / 2, 0, 0, Math.PI * 2); ctx.fill(); }
+  } else if (L.scene === "snow") {
+    ctx.beginPath(); ctx.moveTo(0, hy - 40);
+    for (let x = 0; x <= W; x += 8) ctx.lineTo(x, hy - 60 - 22 * Math.sin(x / 140 + 1) - 10 * Math.sin(x / 47));
+    ctx.lineTo(W, hy); ctx.lineTo(0, hy); ctx.fill();
+    for (let x = 6; x < W; x += 20 + r() * 34) {
+      const h = 22 + r() * 24, b = hy - 46;
+      ctx.fillStyle = "#33406a"; ctx.beginPath(); ctx.moveTo(x - 8, b); ctx.lineTo(x, b - h); ctx.lineTo(x + 8, b); ctx.fill();
+      ctx.fillStyle = "#c9d3ea"; ctx.beginPath(); ctx.moveTo(x - 3, b - h + 8); ctx.lineTo(x, b - h); ctx.lineTo(x + 3, b - h + 8); ctx.fill();
+    }
+  } else if (L.scene === "cove") {
+    ctx.beginPath(); ctx.moveTo(0, hy);
+    ctx.lineTo(0, hy - 150); ctx.lineTo(W * 0.08, hy - 138); ctx.lineTo(W * 0.16, hy - 104); ctx.lineTo(W * 0.24, hy - 92); ctx.lineTo(W * 0.32, hy - 60);
+    ctx.lineTo(W * 0.66, hy - 54); ctx.lineTo(W * 0.78, hy - 82); ctx.lineTo(W * 0.9, hy - 96); ctx.lineTo(W, hy - 120); ctx.lineTo(W, hy); ctx.fill();
+  } else if (L.scene === "pier") {
+    ctx.beginPath(); ctx.moveTo(0, hy);
+    for (let x = 0; x <= W; x += 10) ctx.lineTo(x, hy - 50 - 8 * Math.sin(x / 90) - 4 * Math.sin(x / 31));
+    ctx.lineTo(W, hy); ctx.fill();
+  }
+  // the land band the lanterns stand on
+  ctx.fillStyle = S.land;
+  ctx.beginPath(); ctx.moveTo(0, hy);
+  for (let x = 0; x <= W; x += 10) ctx.lineTo(x, hy - 46 - 4 * Math.sin(x / 60 + SCENES.indexOf(L.scene)));
+  ctx.lineTo(W, hy); ctx.fill();
+  ctx.fillStyle = S.shore; ctx.fillRect(0, hy - 12, W, 12);
+  if (L.scene === "harbour") { ctx.fillStyle = "#3a4670"; for (let x = 0; x < W; x += 22) ctx.fillRect(x, hy - 12, 20, 1); }
+}
+function drawWater(S, now, moon) {
+  const g = ctx.createLinearGradient(0, hy, 0, H);
+  g.addColorStop(0, S.water[0]); g.addColorStop(1, S.water[1]);
+  ctx.fillStyle = g; ctx.fillRect(0, hy, W, H - hy);
+  const t = clock(now), p = phaseOf(now), sw = swell(p) * amp;
+  // moon path on the water
+  for (let k = 0; k < 16; k++) {
+    const f = k / 16, y = hy + 6 + f * f * (H - hy) * 0.8, w = 10 + f * 50;
+    const off = Math.sin(t * 0.5 + k * 1.7) * (4 + f * 10);
+    ctx.globalAlpha = 0.22 * (1 - f * 0.8); ctx.fillStyle = S.moon[3];
+    ctx.fillRect(moon.x - w / 2 + off, y - sw * A * f * f, w, 2);
+  }
+  ctx.globalAlpha = 1;
+  // swell lines: nearer water moves more
+  ctx.strokeStyle = "#8fa4d8"; ctx.lineWidth = 1;
+  for (let k = 1; k < 14; k++) {
+    const f = k / 14, base = hy + f * f * (H - hy), lift = sw * A * f * f;
+    ctx.globalAlpha = 0.08 + f * 0.12; ctx.beginPath();
+    for (let x = 0; x <= W; x += 12) { const y = base - lift + Math.sin(x / (40 + f * 60) + t * 0.35 + k) * (1 + f * 3); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function reflection(x, k, a) {
+  ctx.fillStyle = LIGHT[k];
+  for (let j = 0; j < 6; j++) { ctx.globalAlpha = a * (1 - j / 6) * 0.5; ctx.fillRect(x - 5 + (j % 2) * 2, hy + 4 + j * 6, 10 - j, 2); }
+  ctx.globalAlpha = 1;
+}
+function drawLanterns(now) {
+  const n = L.n, pier = L.scene === "pier", snow = L.scene === "snow";
+  const front = n > 7 ? Math.ceil(n / 2) : n;
+  if (pier) {                                     // the string of lights runs along a pier
+    ctx.fillStyle = SCENE.pier.shore; ctx.fillRect(px - 20, hy - 8, pw + 40, 5);
+    for (let i = 0; i <= front; i++) ctx.fillRect(px + pw * i / front - 2, hy - 44, 3, 52);
+    ctx.strokeStyle = "#7a6a60"; ctx.lineWidth = 1; ctx.beginPath();
+    for (let i = 0; i < front; i++) { const x0 = px + pw * i / front, x1 = px + pw * (i + 1) / front; ctx.moveTo(x0, hy - 42); ctx.quadraticCurveTo((x0 + x1) / 2, hy - 22, x1, hy - 42); }
+    ctx.stroke();
+  }
+  for (let i = 0; i < n; i++) {
+    const p = lanternXY(i), k = L.col[i];
+    if (!(pier && p.row === 0)) {
+      ctx.fillStyle = snow ? "#2f3a5e" : "#0a0f20"; ctx.fillRect(p.x - 1, p.y + p.r + 1, 2, (p.row ? 26 : 24));
+      ctx.fillRect(p.x - p.r, p.y - p.r - 4, p.r * 2, 2);
+      if (snow) { ctx.fillStyle = "#dfe6f5"; ctx.fillRect(p.x - p.r - 1, p.y - p.r - 6, p.r * 2 + 2, 2); }
+    }
+    lamp(p.x, p.y, p.r, k, lit[i]);
+    if (lit[i] && p.row === 0) reflection(p.x, k, 0.9);
+  }
+  for (const nt of notes) if (nt.kind === "lantern") { const p = lanternXY(nt.i); ring(p.x, p.y, p.r + 8, SOFT, noteAlpha(nt, now)); }
+}
+function drawMotif(now) {
+  const m = L.motif.length, s = 34, x0 = W / 2 - (m - 1) * s / 2, y = 60, cur = next % m;
+  ctx.fillStyle = "rgba(9,13,30,0.78)"; ctx.strokeStyle = "#4a5884"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x0 - 24, y - 22, (m - 1) * s + 48, 50, 8) : ctx.rect(x0 - 24, y - 22, (m - 1) * s + 48, 50);
+  ctx.fill(); ctx.stroke();
+  for (let i = 0; i < m; i++) {
+    const on = state === "play" && i === cur;
+    lamp(x0 + i * s, y, 7, L.motif[i], true);
+    if (on) { ctx.fillStyle = TEXT; ctx.fillRect(x0 + i * s - 8, y + 15, 16, 2); }
+  }
+  for (const nt of notes) if (nt.kind === "motif") ring(x0 + nt.i * s, y, 15, SOFT, noteAlpha(nt, now));
+}
+function smallBoat(x, y, k, scale, tilt) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(tilt || 0); ctx.scale(scale, scale);
+  ctx.fillStyle = "#6a5240"; ctx.beginPath(); ctx.moveTo(-20, -6); ctx.lineTo(20, -6); ctx.lineTo(14, 4); ctx.lineTo(-14, 4); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#a07e5e"; ctx.fillRect(-20, -7, 40, 2);
+  ctx.fillStyle = "#2a2230"; ctx.fillRect(6, -26, 2, 20);
+  ctx.restore();
+  const lx = x + 7 * scale, ly = y - 26 * scale;
+  lamp(lx, ly, 5 * scale, k, true);
+}
+function drawBoats(now) {
+  // the pier and its moorings
+  ctx.fillStyle = "#4a3b34"; ctx.fillRect(px - 30, hy + 12, pw + 60, 6);
+  ctx.fillStyle = "#33292a"; for (let x = px - 30; x < px + pw + 30; x += 26) ctx.fillRect(x, hy + 18, 3, 12);
+  for (let i = 0; i < L.n; i++) {
+    const q = postXY(i);
+    ctx.fillStyle = "#0a0f20"; ctx.fillRect(q.x - 2, q.y + 6, 4, 12);
+    lamp(q.x, q.y, 6, L.order[i], lit[i]);
+    if (lit[i]) reflection(q.x, L.order[i], 0.7);
+    if (docked[i]) smallBoat(q.x, hy + 36, L.order[i], 0.55, 0);
+  }
+  if (state === "play" && next < L.n) {             // a small mark over the mooring that waits now
+    const q = postXY(next); ctx.fillStyle = TEXT;
+    ctx.beginPath(); ctx.moveTo(q.x - 5, q.y - 22); ctx.lineTo(q.x + 5, q.y - 22); ctx.lineTo(q.x, q.y - 15); ctx.fill();
+  }
+  for (const nt of notes) if (nt.kind === "post") { const q = postXY(nt.i); ring(q.x, q.y, 14, SOFT, noteAlpha(nt, now)); }
+  // lines of boats waiting at sea
+  const p = phaseOf(now);
+  for (let l = 0; l < L.lanes.length; l++) {
+    const shift = moving.find(b => b.l === l && now - b.t0 < 1500);
+    const off = shift ? 0.5 + 0.5 * Math.cos(Math.PI * clamp((now - shift.t0) / 1500, 0, 1)) : 0;   // the line closes up
+    for (let d = pos[l]; d < L.lanes[l].length; d++) {
+      const q = laneXY(l, d - pos[l] + off);
+      const bob = Math.sin((p / CYCLE) * Math.PI * 2 - 1.6 + d * 0.4) * 2 * amp;
+      smallBoat(q.x, q.y + bob, L.lanes[l][d], 1, 0);
+    }
+  }
+  for (const nt of notes) {
+    if (nt.kind === "boat") { const q = laneXY((nt.i / 10) | 0, nt.i % 10); ring(q.x, q.y - 6, 26, SOFT, noteAlpha(nt, now)); }
+    if (nt.kind === "front") { const q = laneXY(nt.i, 0); ring(q.x, q.y - 6, 26, TEXT, noteAlpha(nt, now) * 0.7); }
+  }
+  // boats on their way home
+  for (const b of moving) {
+    const q = postXY(b.m), t = b.dur ? clamp((now - b.t0) / b.dur, 0, 1) : 1, e = 0.5 - 0.5 * Math.cos(Math.PI * t);
+    const s = 1 - 0.45 * e;
+    smallBoat(b.x0 + (q.x - b.x0) * e, b.y0 + (hy + 36 - b.y0) * e, b.c, s, 0);
+  }
+}
+function drawBeam(now) {
+  const lp = lampXY(), M = L.notch.length;
+  // headland and lighthouse
+  ctx.fillStyle = SCENE[L.scene].land;
+  ctx.beginPath(); ctx.moveTo(lp.x - pw * 0.2, hy + 2); ctx.lineTo(lp.x - 30, hy - 16); ctx.lineTo(lp.x + 30, hy - 20); ctx.lineTo(W + 10, hy - 26); ctx.lineTo(W + 10, hy + 2); ctx.fill();
+  ctx.fillStyle = "#d9dbe6"; ctx.beginPath(); ctx.moveTo(lp.x - 11, hy - 14); ctx.lineTo(lp.x - 7, lp.y + 10); ctx.lineTo(lp.x + 7, lp.y + 10); ctx.lineTo(lp.x + 11, hy - 14); ctx.fill();
+  ctx.fillStyle = "#b54a4a"; for (const f of [0.3, 0.62]) { const y = lp.y + 10 + (hy - 14 - lp.y - 10) * f; ctx.fillRect(lp.x - 9 - f * 2, y, 18 + f * 4, 9); }
+  ctx.fillStyle = "#1a1f33"; ctx.fillRect(lp.x - 10, lp.y + 6, 20, 4); ctx.fillRect(lp.x - 7, lp.y - 12, 14, 3);
+  ctx.beginPath(); ctx.moveTo(lp.x - 8, lp.y - 12); ctx.lineTo(lp.x, lp.y - 20); ctx.lineTo(lp.x + 8, lp.y - 12); ctx.fill();
+  ctx.fillStyle = "#fff1c4"; ctx.fillRect(lp.x - 6, lp.y - 9, 12, 15);
+  glow(lp.x, lp.y, 30, "#fff1c4", 0.5);
+  // the beam
+  const b = beamPos(now), j0 = Math.floor(b), j1 = Math.min(M - 1, j0 + 1), f = b - j0;
+  const a = notchXY(j0), c = notchXY(j1), tx = a.x + (c.x - a.x) * f, ty = a.y + (c.y - a.y) * f;
+  const ang = Math.atan2(ty - lp.y, tx - lp.x), len = Math.hypot(tx - lp.x, ty - lp.y) + 12, sp = 0.08;
+  const gr = ctx.createLinearGradient(lp.x, lp.y, tx, ty);
+  gr.addColorStop(0, "rgba(255,241,196,0.45)"); gr.addColorStop(1, "rgba(255,241,196,0.10)");
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(lp.x, lp.y);
+  ctx.lineTo(lp.x + Math.cos(ang - sp) * len, lp.y + Math.sin(ang - sp) * len);
+  ctx.lineTo(lp.x + Math.cos(ang + sp) * len, lp.y + Math.sin(ang + sp) * len); ctx.closePath(); ctx.fill();
+  // a faint track through the beam's steps, buoy to rock to buoy
+  ctx.strokeStyle = "#8fa4d8"; ctx.globalAlpha = 0.22; ctx.lineWidth = 1.5; ctx.setLineDash([3, 6]); ctx.beginPath();
+  for (let j = 0; j < M; j++) { const q = notchXY(j); j ? ctx.lineTo(q.x, q.y + 2) : ctx.moveTo(q.x, q.y + 2); }
+  ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+  // buoys and rocks
+  const reachNote = notes.find(n => n.kind === "reach");
+  for (let j = 0; j < M; j++) {
+    const q = notchXY(j);
+    if (!L.notch[j]) {
+      ctx.fillStyle = "#0b1022"; ctx.beginPath(); ctx.ellipse(q.x, q.y + 2, 13, 6, 0, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = "#3d4870"; ctx.fillRect(q.x - 9, q.y + 2, 18, 1);
+      continue;
+    }
+    const id = buoyId(j), on = lit[id], bob = Math.sin(clock(now) * 0.7 + j) * 1.2 * amp;
+    ctx.fillStyle = "#b54a4a"; ctx.beginPath(); ctx.moveTo(q.x - 8, q.y + 4 + bob); ctx.lineTo(q.x + 8, q.y + 4 + bob); ctx.lineTo(q.x + 3, q.y - 8 + bob); ctx.lineTo(q.x - 3, q.y - 8 + bob); ctx.fill();
+    ctx.fillStyle = "#e9e4dc"; ctx.fillRect(q.x - 5, q.y - 3 + bob, 10, 3);
+    ctx.fillStyle = "#8fa4d8"; ctx.globalAlpha = 0.35; ctx.fillRect(q.x - 11, q.y + 5, 22, 1); ctx.globalAlpha = 1;
+    if (on) glow(q.x, q.y - 12 + bob, 22, "#fff1c4", 0.6);
+    ctx.fillStyle = on ? "#fff1c4" : "#4a4440"; ctx.beginPath(); ctx.arc(q.x, q.y - 12 + bob, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#fff1c4"; ctx.lineWidth = 1.5; ctx.globalAlpha = on ? 0.8 : 0.9; ctx.stroke(); ctx.globalAlpha = 1;
+    if (state === "play" && Math.abs(j - beamAt) <= REACH && (j !== beamAt || !on))
+      ring(q.x, q.y - 4, 19, TEXT, 0.28 + (reachNote ? noteAlpha(reachNote, now) * 0.5 : 0), 1.5);
+  }
+  for (const nt of notes) if (nt.kind === "buoy") { const q = notchXY(nt.i); ring(q.x, q.y - 4, 22, SOFT, noteAlpha(nt, now)); }
+}
+function drawPlayer(now) {
+  const p = phaseOf(now), y = boatY(now), tilt = slope(p) * -0.05 * amp;
+  const open = canAct(now), wa = open ? Math.sin(Math.PI * clamp((p - WIN_A) / (WIN_B - WIN_A), 0, 1)) : 0;
+  ctx.save(); ctx.translate(bx, y); ctx.rotate(tilt);
+  ctx.fillStyle = "#6e5442"; ctx.beginPath(); ctx.moveTo(-34, -10); ctx.lineTo(34, -10); ctx.lineTo(24, 8); ctx.lineTo(-24, 8); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#a88766"; ctx.fillRect(-35, -12, 70, 3);
+  ctx.fillStyle = "#4e3b2f"; ctx.fillRect(-26, -2, 52, 2);
+  ctx.fillStyle = "#2a2230"; ctx.fillRect(10, -mastH, 3, mastH - 10); ctx.fillRect(10, -mastH, 10, 2);
+  ctx.restore();
+  const lx = bx + 18 + Math.sin(tilt) * -mastH, ly = y - mastH + 8;
+  glow(lx, ly, 26 + wa * 34, "#ffd77a", 0.35 + wa * 0.45);
+  ctx.fillStyle = "#1a1420"; ctx.fillRect(lx - 4, ly - 9, 8, 2);
+  ctx.fillStyle = open ? "#ffe9a8" : "#e0b45a"; ctx.fillRect(lx - 4, ly - 7, 8, 11);
+  // the water in front of the hull, lifted with the boat
+  const S = SCENE[L.scene], t = clock(now);
+  const fg = ctx.createLinearGradient(0, y, 0, H);
+  fg.addColorStop(0, S.water[0]); fg.addColorStop(1, S.water[1]);
+  ctx.fillStyle = fg; ctx.globalAlpha = 0.9; ctx.beginPath();
+  ctx.moveTo(0, H);
+  for (let x = 0; x <= W; x += 10) ctx.lineTo(x, y + 4 + Math.sin(x / 38 + t * 0.6) * 2 + Math.abs(x - bx) * 0.012);
+  ctx.lineTo(W, H); ctx.fill(); ctx.globalAlpha = 1;
+  ctx.strokeStyle = "#8fa4d8"; ctx.globalAlpha = 0.35; ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = 0; x <= W; x += 10) { const yy = y + 4 + Math.sin(x / 38 + t * 0.6) * 2 + Math.abs(x - bx) * 0.012; x ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); }
+  ctx.stroke(); ctx.globalAlpha = 1;
+  // the faint words on early levels
+  if (L.words && state === "play") {
+    const rising = p < RISE, local = rising ? p : p - RISE, len = rising ? RISE : FALL;
+    const a = Math.min(1, local / 0.6, (len - local) / 0.6) * 0.8;
+    ctx.globalAlpha = Math.max(0, a); ctx.fillStyle = MUTED; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    ctx.font = "15px system-ui, -apple-system, 'Segoe UI', sans-serif";
+    ctx.fillText(rising ? tr("breathe in", "inspirez") : tr("breathe out", "expirez"), bx - 50, y - 16);
+    ctx.globalAlpha = 1; ctx.textAlign = "left";
+  }
+}
+function drawSparks(now) {
+  for (const s of sparks) {
+    const t = s.dur ? clamp((now - s.t0) / s.dur, 0, 1) : 1, e = 0.5 - 0.5 * Math.cos(Math.PI * t);
+    const x = s.x0 + (s.x1 - s.x0) * e, y = s.y0 + (s.y1 - s.y0) * e - Math.sin(Math.PI * e) * 50;
+    glow(x, y, 16, LIGHT[s.k], 0.7);
+    ctx.fillStyle = "#fff6e0"; ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+  }
+  for (const r of ripples) {
+    const t = (now - r.t0) / 1200;
+    ring(r.x, r.y, 8 + t * 16, MUTED, (1 - t) * 0.4, 1);
+  }
+}
+function drawSnow(now) {
+  ctx.fillStyle = "#e8eef8";
+  const t = clock(now);
+  for (const f of flakes) {
+    const y = calm.matches ? f.y : (f.y + t * f.v) % (H + 10) - 5;
+    const x = calm.matches ? f.x : f.x + Math.sin(t * 0.3 + f.ph) * 8;
+    ctx.globalAlpha = 0.7; ctx.fillRect(x, y, f.s, f.s);
+  }
+  ctx.globalAlpha = 1;
+}
+function draw(now) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const S = SCENE[L.scene];
+  ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+  const moon = drawSky(S);
+  drawLand(S, now);
+  drawWater(S, now, moon);
+  if (L.mode === "shore" || L.mode === "colour") drawLanterns(now);
+  if (L.mode === "colour") drawMotif(now);
+  if (L.mode === "boats") drawBoats(now);
+  if (L.mode === "beam") drawBeam(now);
+  drawPlayer(now);
+  drawSparks(now);
+  if (S.snow) drawSnow(now);
+}
+
+// ---------- input ----------
+cv.addEventListener("pointerdown", e => { tap(e.clientX, e.clientY, performance.now()); });
+addEventListener("keydown", e => {
+  if ((e.key === " " || e.key === "Enter") && e.target === document.body && L.mode === "shore") { e.preventDefault(); tap(bx, by, performance.now()); }
+});
+rulesBtn.addEventListener("click", () => rulesText.classList.toggle("hidden"));
+nextBtn.addEventListener("click", () => newLevel(level % TOTAL + 1));
+addEventListener("resize", layout);
+
+// ---------- loop: about 30 frames a second ----------
+let last = 0;
+function frame(t) {
+  if (t - last >= 30) { last = t; update(t); draw(t); }
+  requestAnimationFrame(frame);
+}
+
+// for automated tests: where the taps that move the level on are, right now
+window.tide = {
+  info() {
+    const now = performance.now(), targets = [];
+    if (L.mode === "shore") targets.push({ x: bx, y: by });
+    else if (L.mode === "colour") { for (let i = 0; i < L.n; i++) if (!lit[i] && !sparks.some(s => s.i === i) && L.col[i] === L.order[next]) targets.push(lanternXY(i)); }
+    else if (L.mode === "boats") {
+      const lanes = L.lanes.map((l, j) => j).filter(j => pos[j] < L.lanes[j].length && L.lanes[j][pos[j]] === L.order[next]);
+      for (const j of lanes) { const q = laneXY(j, 0); targets.push({ x: q.x, y: q.y - 4, lane: j }); }
+    } else {
+      // the next buoy along a shortest way to light them all
+      const M = L.notch.length, done = new Set(); lit.forEach((v, i) => { if (v) done.add(i); });
+      if (L.arrive) done.add(L.arrive.id);
+      let best = -1, bd = 1e9;
+      for (let j = Math.max(0, beamAt - REACH); j <= Math.min(M - 1, beamAt + REACH); j++) {
+        if (!L.notch[j]) continue;
+        const rest = L.notch.map((v, i) => v && !done.has(buoyId(i)) && i !== j ? 1 : 0);
+        const d = rest.some(Boolean) ? beamRest(L.notch, rest, j) : 0;
+        if (d >= 0 && d < bd) { bd = d; best = j; }
+      }
+      if (best >= 0) targets.push({ ...notchXY(best), notch: best });
+    }
+    return { level, total: TOTAL, mode: L.mode, scene: L.scene, n: L.n, breaths: L.breaths, phase: phaseOf(now), open: canAct(now), state, targets,
+      lit: lit.filter(Boolean).length };
+  },
+  levelInfo: lv => { const x = makeLevel(lv); return { mode: x.mode, scene: x.scene, n: x.n, breaths: x.breaths, tries: x.tries, lanes: x.lanes, motif: x.motif, notch: x.notch, start: x.start, col: x.col }; },
+};
+function beamRest(notch, rest, start) {   // fewest breaths to visit every notch marked in rest, moving over buoys
+  const M = notch.length, ids = [];
+  let count = 0;
+  rest.forEach((v, i) => { if (v) ids[i] = count++; });
+  const all = (1 << count) - 1, dist = new Map([[start * 4096, 0]]), q = [[start, 0]];
+  while (q.length) {
+    const [p, m] = q.shift(), d = dist.get(p * 4096 + m);
+    if (m === all) return d;
+    for (let t = Math.max(0, p - REACH); t <= Math.min(M - 1, p + REACH); t++) {
+      if (!notch[t]) continue;
+      const m2 = ids[t] !== undefined ? m | (1 << ids[t]) : m, key = t * 4096 + m2;
+      if (!dist.has(key)) { dist.set(key, d + 1); q.push([t, m2]); }
+    }
+  }
+  return -1;
+}
+
+newLevel(level);
+requestAnimationFrame(t => { last = t; frame(t); });
+
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}
+</script>
+</body>
+</html>
