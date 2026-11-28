@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#20263f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Odd socks</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #20263f; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
+    color: #eceffa; background: #2f3863; border: 1px solid #7480b8; border-radius: 6px;
+    min-width: 112px; height: 46px; padding: 0 16px; cursor: pointer; }
+  button:active { background: #262d52; }
+  button:focus-visible, #home:focus-visible { outline: 2px solid #eceffa; outline-offset: 3px; }
+  #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #a7afd2; text-decoration: none; }
+  #lvl { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 12px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #a7afd2; }
+  #hint { position: fixed; margin: 0; text-align: center; font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #c3c9e4; }
+  #end { position: fixed; display: flex; justify-content: center; align-items: center; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+<div id="lvl"></div>
+<p id="hint" class="hidden"><span class="en">tap two socks that match to fold them into the drawer.<br>socks underneath wait until the ones on top are lifted.</span><span class="fr">touchez deux chaussettes pareilles pour les ranger dans le tiroir.<br>celles du dessous attendent qu’on soulève celles du dessus.</span></p>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
+<script>
+"use strict";
+document.title = sleepLang.tr("Odd socks", "Chaussettes orphelines");
+
+if (!CanvasRenderingContext2D.prototype.roundRect) {   // older browsers: square corners
+  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h) { this.rect(x, y, w, h); };
+}
+
+// ---------- seeded random ----------
+let seed = 0;
+function rnd() { // mulberry32
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+const pick = a => a[Math.floor(rnd() * a.length)];
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function seedFor(n) {            // a fixed scramble of the level number
+  let h = Math.imul((n + 1) ^ 0x2545f491, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+
+// ---------- the shape of a sock ----------
+// local units: the leg is 1 wide, the cuff opening at y = 0, the heel at the bottom left, the toe to the right
+const OX = 0.45, OY = 1.6;        // the point a sock turns around
+const SOCK_AREA = 4.3;            // its area, roughly
+function inSock(x, y, e) {        // e widens the shape a little (touch tolerance, near misses)
+  if (x >= -0.5 - e && x <= 0.5 + e && y >= -e && y <= 2.3) return true;
+  const r = 0.5 + e; let dx = x, dy = y - 2.3;
+  if (dx * dx + dy * dy <= r * r) return true;
+  if (x >= 0 && x <= 1.55 && y >= 1.8 - e && y <= 2.8 + e) return true;
+  dx = x - 1.55;
+  return dx * dx + dy * dy <= r * r;
+}
+// points spread over the inside of a sock, then points along its edge
+const SAMPLES = [];
+for (let y = 0.1; y < 2.8; y += 0.2) for (let x = -0.4; x < 2.05; x += 0.2) if (inSock(x, y, 0)) SAMPLES.push(x, y);
+const INNER = SAMPLES.length / 2;
+(function edge() {
+  const add = (x, y) => SAMPLES.push(x, y);
+  for (let t = 0; t <= 2.3; t += 0.1) add(-0.5, t);
+  for (let t = -0.5; t <= 0.5; t += 0.1) add(t, 0);
+  for (let t = 0; t <= 1.8; t += 0.1) add(0.5, t);
+  for (let t = 0.5; t <= 1.55; t += 0.1) add(t, 1.8);
+  for (let t = 0; t <= 1.55; t += 0.1) add(t, 2.8);
+  for (let k = 0; k <= 10; k++) { const a = -Math.PI / 2 + Math.PI * k / 10; add(1.55 + 0.5 * Math.cos(a), 2.3 + 0.5 * Math.sin(a)); }
+  for (let k = 0; k <= 5; k++) { const a = Math.PI / 2 + Math.PI / 2 * k / 5; add(0.5 * Math.cos(a), 2.3 + 0.5 * Math.sin(a)); }
+})();
+const ALL = SAMPLES.length / 2;
+function toWorld(s, px, py) {     // local point of sock s → pile coordinates
+  const lx = (px - OX) * s.m, ly = py - OY;
+  return [s.x + lx * s.c - ly * s.s, s.y + lx * s.s + ly * s.c];
+}
+function toLocal(s, X, Y) {       // pile coordinates → local point of sock s
+  const dx = X - s.x, dy = Y - s.y;
+  return [(dx * s.c + dy * s.s) * s.m + OX, -dx * s.s + dy * s.c + OY];
+}
+function setPose(s, x, y, a, m) { s.x = x; s.y = y; s.a = a; s.m = m; s.c = Math.cos(a); s.s = Math.sin(a); }
+// how much of sock a lies inside sock b: [samples inside, samples within a near-miss margin]
+function overlap(a, b) {
+  const dx = a.x - b.x, dy = a.y - b.y;
+  if (dx * dx + dy * dy > 4.3 * 4.3) return [0, 0];
+  let n = 0, near = 0;
+  for (const [p, q] of [[a, b], [b, a]]) for (let k = 0; k < ALL; k++) {
+    const [X, Y] = toWorld(p, SAMPLES[2 * k], SAMPLES[2 * k + 1]);
+    const [x, y] = toLocal(q, X, Y);
+    if (inSock(x, y, 0.14)) { near++; if (inSock(x, y, 0)) n++; }
+  }
+  return [n, near];
+}
+
+// ---------- sock designs ----------
+const CLOTH = ["#f2e7cd", "#e9b94b", "#e27d54", "#f0a1b2", "#b886cb", "#8ec2eb", "#7196df", "#57baab",
+  "#a8cb8e", "#c5c8d2", "#e26868", "#cfbaef", "#f3a75c", "#a0ddc5"];
+const ACCENT = CLOTH.concat(["#fcf9f1", "#3d3858", "#2f6f60", "#8d3c52", "#3f5aa8"]);
+const PATTERNS = ["plain", "stripes", "stripes", "dots", "argyle", "hearts", "stars"];
+function rgb(h) { const v = parseInt(h.slice(1), 16); return [v >> 16, (v >> 8) & 255, v & 255]; }
+function dist(a, b) {
+  const p = rgb(a), q = rgb(b), r = (p[0] + q[0]) / 2;
+  return Math.sqrt((2 + r / 256) * (p[0] - q[0]) ** 2 + 4 * (p[1] - q[1]) ** 2 + (2 + (255 - r) / 256) * (p[2] - q[2]) ** 2);
+}
+const farFrom = (cols, ...others) => {    // a colour clearly apart from every colour given
+  const ok = cols.filter(c => others.every(o => !o || dist(c, o) > 190));
+  return pick(ok.length ? ok : cols);
+};
+function tidy(d) {                         // fields that do not show are cleared, so equal-looking socks have equal keys
+  if (d.pat !== "stripes") { d.n = 0; d.thick = 0; }
+  if (d.pat !== "dots") d.big = 0;
+  if (d.pat === "plain") d.pc = "";
+  if (d.pat !== "argyle") d.pc2 = "";
+  if (!d.ht) d.toe = 0;
+  d.key = [d.base, d.pat, d.pc, d.pc2, d.n, d.thick, d.big, d.ht, d.toe, d.cuff].join(",");
+  return d;
+}
+function freshDesign(usedBases) {
+  const far = CLOTH.filter(c => usedBases.every(u => dist(c, u) > 150)), free = CLOTH.filter(c => !usedBases.includes(c));
+  const base = pick(far.length ? far : free.length ? free : CLOTH), pat = pick(PATTERNS);
+  const pc = farFrom(ACCENT, base);
+  const d = { base, pat, pc, pc2: farFrom(ACCENT, base, pc), n: ri(2, 5), thick: rnd() < 0.3 ? 1 : 0, big: rnd() < 0.5 ? 1 : 0,
+    ht: "", toe: 1, cuff: "" };
+  if (rnd() < (pat === "plain" ? 0.85 : 0.5)) d.ht = farFrom(ACCENT, base);
+  if (rnd() < (pat === "plain" ? 0.6 : 0.35)) d.cuff = farFrom(ACCENT, base);
+  return tidy(d);
+}
+// a look-alike of design d, changed in one way; tier 0 shows plainly, tier 2 is subtle
+const VARY = [
+  [["pattern", d => d.pat !== "plain" && d.pat !== "argyle"], ["base", () => true], ["pc", d => d.pat !== "plain"]],
+  [["ht", () => true], ["cuff", () => true], ["pc2", d => d.pat === "argyle"]],
+  [["n", d => d.pat === "stripes"], ["thick", d => d.pat === "stripes"], ["big", d => d.pat === "dots"], ["toe", d => !!d.ht],
+    ["htnear", d => !!d.ht]],
+];
+function vary(d, tier) {
+  const kinds = [];
+  for (let t = 0; t <= tier; t++) for (const [k, ok] of VARY[t]) if (ok(d)) { kinds.push(k); if (t === tier) kinds.push(k, k); }
+  const v = Object.assign({}, d), k = pick(kinds);
+  if (k === "pattern") v.pat = pick(["dots", "hearts", "stars"].filter(p => p !== d.pat));
+  if (k === "base") v.base = farFrom(CLOTH, d.base, d.pc);
+  if (k === "pc") v.pc = farFrom(ACCENT, d.base, d.pc);
+  if (k === "pc2") v.pc2 = farFrom(ACCENT, d.base, d.pc, d.pc2);
+  if (k === "ht") v.ht = d.ht && rnd() < 0.4 ? "" : farFrom(ACCENT, d.base, d.ht);
+  if (k === "htnear") {                    // a heel and toe of a colour still easy to tell apart, though closer
+    const ok = ACCENT.filter(c => dist(c, d.ht) > 120 && dist(c, d.ht) < 260 && dist(c, d.base) > 150);
+    v.ht = ok.length ? pick(ok) : farFrom(ACCENT, d.base, d.ht);
+  }
+  if (k === "cuff") v.cuff = d.cuff && rnd() < 0.4 ? "" : farFrom(ACCENT, d.base, d.cuff);
+  if (k === "n") v.n = d.n === 2 ? 3 : d.n === 5 ? 4 : d.n + (rnd() < 0.5 ? -1 : 1);
+  if (k === "thick") v.thick = 1 - d.thick;
+  if (k === "big") v.big = 1 - d.big;
+  if (k === "toe") v.toe = 1 - d.toe;
+  v.family = d.family;
+  return tidy(v);
+}
+
+// ---------- levels ----------
+const TOTAL = 240;
+const hardFor = lv => lv > 4 && lv % 6 === 0;           // every sixth level a fuller, subtler pile
+const progressOf = lv => Math.min(1, (lv - 1) / 150);
+const pairsFor = lv => Math.min(16, 4 + Math.floor(Math.sqrt(lv - 1) * 0.95)) + (hardFor(lv) ? 2 : 0);
+function subtletyFor(lv) {        // [share of socks with a look-alike, hardest tier of difference]
+  if (lv <= 3) return [0, 0];
+  const hard = hardFor(lv), tier = Math.min(2, (lv < 16 ? 0 : lv < 40 ? 1 : 2) + (hard ? 1 : 0));
+  return [Math.min(0.85, 0.3 + lv / 220 + (hard ? 0.15 : 0)), tier];
+}
+function makeDesigns(P, lv) {
+  const [share, tier] = subtletyFor(lv), list = [], keys = new Set(), bases = [];
+  let guard = 0;
+  while (list.length < P && guard++ < 500) {
+    let d;
+    const fam = list.filter(x => list.filter(y => y.family === x.family).length < 3);
+    if (list.length && fam.length && rnd() < share) d = vary(pick(fam), ri(Math.max(0, tier - 1), tier));
+    else { d = freshDesign(bases); d.family = list.length; }
+    if (keys.has(d.key)) continue;
+    keys.add(d.key); list.push(d); bases.push(d.base);
+  }
+  return list;
+}
+
+// the pile is built from a known order of pairs: a sock may only lie on socks whose pair is put away later
+function buildPile(lv, attempt) {
+  const P = pairsFor(lv), hard = hardFor(lv), p = progressOf(lv);
+  const designs = makeDesigns(P, lv);
+  const dens = (0.6 + 1.1 * p + (hard ? 0.3 : 0)) * (1 - Math.min(0.3, attempt * 0.015));
+  const ASPECT = 0.74, LW = Math.sqrt(2 * P * SOCK_AREA / dens * ASPECT), LH = LW / ASPECT;
+  const rank = shuffle([...Array(P).keys()]);             // rank[pair]: when it is put away in the planned order
+  const jitter = 0.3 + 2.2 * p + (hard ? 0.6 : 0);
+  const maxDepth = Math.min(13, 3 + Math.floor((lv - 1) / 9) + (hard ? 2 : 0));
+  const minVis = 0.42 - 0.2 * p - (hard ? 0.05 : 0), nearBias = 0.25 + 0.5 * p;
+  const order = [];
+  for (let q = 0; q < P; q++) for (let k = 0; k < 2; k++) order.push({ pair: q, rank: rank[q], key: P - rank[q] + rnd() * jitter });
+  order.sort((a, b) => a.key - b.key);                     // bottom of the pile first
+  const placed = [];
+  for (const t of order) {
+    let done = false;
+    for (let k = 0; k < 90 && !done; k++) {
+      let x, y;
+      if (placed.length && rnd() < nearBias) { const s = pick(placed); x = s.x + (rnd() * 2 - 1) * 1.7; y = s.y + (rnd() * 2 - 1) * 1.7; }
+      else { x = 0.8 + rnd() * (LW - 1.6); y = 0.9 + rnd() * (LH - 1.8); }
+      setPose(t, x, y, rnd() * Math.PI * 2, rnd() < 0.5 ? 1 : -1);
+      let inside = true;
+      for (let j = INNER; j < ALL && inside; j++) {
+        const [X, Y] = toWorld(t, SAMPLES[2 * j], SAMPLES[2 * j + 1]);
+        inside = X > 0.1 && Y > 0.1 && X < LW - 0.1 && Y < LH - 0.1;
+      }
+      if (!inside) continue;
+      const hits = [];
+      let ok = true;
+      for (const s of placed) {
+        const [n, near] = overlap(s, t);
+        if (near && n < 6) { ok = false; break; }                   // only clear overlaps or clear gaps
+        if (!n) continue;
+        if (s.pair !== t.pair && s.rank < t.rank) { ok = false; break; } // s must be put away first, so t may not lie on it
+        hits.push(s);
+      }
+      if (!ok) continue;
+      const dep = 1 + Math.max(0, ...hits.map(s => s.dep));
+      if (dep > maxDepth) continue;
+      const changes = [];
+      for (const s of hits) {                                           // everything beneath stays partly in view
+        const cov = s.cov.slice(); let c = 0;
+        for (let j = 0; j < INNER; j++) {
+          if (!cov[j]) { const [X, Y] = toWorld(s, SAMPLES[2 * j], SAMPLES[2 * j + 1]); const [lx, ly] = toLocal(t, X, Y); if (inSock(lx, ly, 0)) cov[j] = 1; }
+          c += cov[j];
+        }
+        if (1 - c / INNER < minVis) { ok = false; break; }
+        changes.push([s, cov]);
+      }
+      if (!ok) continue;
+      for (const [s, cov] of changes) { s.cov = cov; s.above.push(placed.length); }
+      t.cov = new Uint8Array(INNER); t.above = []; t.dep = dep;
+      placed.push(t); done = true;
+    }
+    if (!done) return null;
+  }
+  return { lv, P, LW, LH, designs, socks: placed };
+}
+// a patient player: put away any pair that can be reached, lifting one sock to reach the other
+function solvable(g) {
+  const gone = new Uint8Array(g.socks.length), freeOf = i => g.socks[i].above.every(j => gone[j]);
+  for (let left = g.P; left > 0; left--) {
+    let found = false;
+    for (let q = 0; q < g.P && !found; q++) {
+      const [a, b] = g.socks.map((s, i) => s.pair === q && !gone[i] ? i : -1).filter(i => i >= 0);
+      if (a === undefined || b === undefined) continue;
+      for (const [u, v] of [[a, b], [b, a]]) {
+        if (!freeOf(u)) continue;
+        gone[u] = 1;
+        if (freeOf(v)) { gone[v] = 1; found = true; break; }
+        gone[u] = 0;
+      }
+    }
+    if (!found) return false;
+  }
+  return true;
+}
+function depthOf(g) {             // the longest chain of socks lying on one another
+  const d = g.socks.map(() => 1);
+  for (let i = g.socks.length - 1; i >= 0; i--) for (const j of g.socks[i].above) d[i] = Math.max(d[i], d[j] + 1);
+  return Math.max(...d);
+}
+function generate(lv) {
+  const base = seedFor(lv);
+  for (let attempt = 0; attempt < 80; attempt++) {
+    seed = (base + Math.imul(attempt, 0x9e3779b1)) | 0;
+    const g = buildPile(lv, attempt);
+    if (g && solvable(g)) { g.tries = attempt + 1; return g; }
+  }
+  return null;
+}
+
+// ---------- look ----------
+const NIGHT = "#20263f", QUILT = ["#2e3761", "#323b68", "#2b335b", "#343e6c"], STITCH = "rgba(200,208,240,0.13)";
+const OUTLINE = "#161a2c", HAND = "#283056", HAND_EDGE = "#56619a";
+const WOOD_TOP = "#9a6a48", WOOD_EDGE = "#7b5136", WOOD_IN = "#5a3d2b", WOOD_FRONT = "#a87552", KNOB = "#e6c895";
+const GLOW = "rgba(255,240,205,0.95)", NOPE = "rgba(255,190,170,0.95)";
+
+function sockPath() {
+  const p = new Path2D();
+  p.moveTo(-0.5, 0); p.lineTo(0.5, 0); p.lineTo(0.5, 1.8); p.lineTo(1.55, 1.8);
+  p.arc(1.55, 2.3, 0.5, -Math.PI / 2, Math.PI / 2, false);
+  p.lineTo(0, 2.8);
+  p.arc(0, 2.3, 0.5, Math.PI / 2, Math.PI, false);
+  p.closePath();
+  return p;
+}
+const SOCK = sockPath();
+function heart(c, x, y, r) {
+  c.moveTo(x, y + r * 0.9);
+  c.bezierCurveTo(x - r * 1.5, y - r * 0.1, x - r * 0.8, y - r * 1.2, x, y - r * 0.45);
+  c.bezierCurveTo(x + r * 0.8, y - r * 1.2, x + r * 1.5, y - r * 0.1, x, y + r * 0.9);
+}
+function star(c, x, y, r) {
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + k * Math.PI / 5, q = k % 2 ? r * 0.45 : r;
+    k ? c.lineTo(x + q * Math.cos(a), y + q * Math.sin(a)) : c.moveTo(x + q * Math.cos(a), y + q * Math.sin(a));
+  }
+  c.closePath();
+}
+function paintSock(c, d) {        // in local units
+  c.lineJoin = "round";
+  c.strokeStyle = OUTLINE; c.lineWidth = 0.13; c.stroke(SOCK);
+  c.fillStyle = d.base; c.fill(SOCK);
+  c.save(); c.clip(SOCK);
+  c.fillStyle = d.pc;
+  if (d.pat === "stripes") {
+    const th = d.thick ? 0.2 : 0.11;
+    for (let i = 0; i < d.n; i++) { const y = 0.52 + (i + 0.5) * 1.42 / d.n; c.fillRect(-0.6, y - th / 2, 1.2, th); }
+  } else if (d.pat === "dots") {
+    const r = d.big ? 0.1 : 0.06, sp = d.big ? 0.42 : 0.3;
+    c.beginPath();
+    for (let row = 0, y = 0.3; y < 3; y += sp * 0.87, row++)
+      for (let x = -0.6 + (row % 2) * sp / 2; x < 2.2; x += sp) { c.moveTo(x + r, y); c.arc(x, y, r, 0, Math.PI * 2); }
+    c.fill();
+  } else if (d.pat === "hearts" || d.pat === "stars") {
+    c.beginPath();
+    for (let row = 0, y = 0.62; y < 3; y += 0.46, row++)
+      for (let x = -0.25 + (row % 2) * 0.25; x < 2.2; x += 0.5) (d.pat === "hearts" ? heart : star)(c, x, y, d.pat === "hearts" ? 0.13 : 0.15);
+    c.fill();
+  } else if (d.pat === "argyle") {
+    c.save(); c.beginPath(); c.rect(-0.6, 0, 1.2, 2.0); c.clip();
+    const h = 0.31;
+    for (let r = 0, y = 0.38; y < 2.1; y += 2 * h, r++) {
+      for (const [cx, on] of [[0, r % 2 === 0], [-0.5, r % 2 === 1], [0.5, r % 2 === 1]]) {
+        if (!on) continue;
+        c.beginPath(); c.moveTo(cx, y); c.lineTo(cx + 0.5, y + h); c.lineTo(cx, y + 2 * h); c.lineTo(cx - 0.5, y + h); c.closePath(); c.fill();
+      }
+    }
+    c.strokeStyle = d.pc2; c.lineWidth = 0.04; c.beginPath();
+    for (let y = 0.38 + h - 4 * h; y < 2.4; y += 2 * h) { c.moveTo(-0.75, y - 0.75 * 0.62); c.lineTo(0.75, y + 0.75 * 0.62); c.moveTo(-0.75, y + 0.75 * 0.62); c.lineTo(0.75, y - 0.75 * 0.62); }
+    c.stroke(); c.restore();
+  }
+  if (d.ht) {
+    c.fillStyle = d.ht;
+    c.beginPath(); c.ellipse(-0.22, 2.56, 0.5, 0.44, -0.5, 0, Math.PI * 2); c.fill();
+    if (d.toe) { c.beginPath(); c.ellipse(1.98, 2.3, 0.42, 0.62, 0, 0, Math.PI * 2); c.fill(); }
+  }
+  c.fillStyle = d.cuff || d.base; c.fillRect(-0.6, -0.2, 1.2, 0.56);
+  c.strokeStyle = "rgba(20,18,40,0.16)"; c.lineWidth = 0.035; c.beginPath();
+  for (let x = -0.3; x < 0.4; x += 0.15) { c.moveTo(x, 0.04); c.lineTo(x, 0.32); }
+  c.moveTo(-0.6, 0.36); c.lineTo(0.6, 0.36); c.stroke();
+  c.strokeStyle = "rgba(15,15,40,0.22)"; c.lineWidth = 0.13; c.stroke(SOCK);  // a soft shade just inside the edge
+  c.restore();
+}
+// pictures of each design, drawn once at the current size
+const SPR_X = 0.65, SPR_Y = 0.2, SPR_W = 2.82, SPR_H = 3.17;
+let sprites = new Map(), spriteK = 0;
+function spriteOf(d, dim) {
+  const id = d.key + (dim ? "|d" : "");
+  let cv = sprites.get(id);
+  if (cv) return cv;
+  cv = document.createElement("canvas");
+  cv.width = Math.ceil(SPR_W * spriteK); cv.height = Math.ceil(SPR_H * spriteK);
+  const c = cv.getContext("2d");
+  c.setTransform(spriteK, 0, 0, spriteK, SPR_X * spriteK, SPR_Y * spriteK);
+  paintSock(c, d);
+  if (dim) { c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = "source-atop"; c.fillStyle = "rgba(22,26,50,0.34)"; c.fillRect(0, 0, cv.width, cv.height); }
+  sprites.set(id, cv);
+  return cv;
+}
+
+// ---------- dom ----------
+const cv = document.getElementById("c");
+let ctx = cv.getContext("2d");
+const endBox = document.getElementById("end");
+const nextBtn = document.getElementById("next");
+const lvlLabel = document.getElementById("lvl");
+const hint = document.getElementById("hint");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+// ---------- storage ----------
+const store = {
+  get(k) { try { return localStorage.getItem("socks." + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem("socks." + k, v); } catch (e) {} },
+};
+const saved = {
+  get() { return parseInt(store.get("level"), 10) || 1; },
+  set(n) { store.set("level", String(n)); },
+};
+
+// ---------- level state ----------
+let level = Math.min(TOTAL, Math.max(1, saved.get()));
+const built = new Map();
+let G, socks, held, drawerOrder, anims, glows, state, closeAt, busyUntil, dirty = true;
+// each sock: where: "pile" | "hand" | "away" (in the drawer, or on its way there)
+
+function newLevel(lv) {
+  level = lv;
+  lvlLabel.textContent = lv + " / " + TOTAL;
+  G = built.get(lv) || generate(lv);
+  built.clear();
+  setTimeout(() => { if (level === lv && lv < TOTAL) built.set(lv + 1, generate(lv + 1)); }, 900);  // the next pile, built while this one is played
+  socks = G.socks.map(s => ({ pair: s.pair, d: G.designs[s.pair], x: s.x, y: s.y, a: s.a, m: s.m, c: s.c, s: s.s, above: s.above, where: "pile" }));
+  clearTimeout(finishTimer);
+  held = -1; drawerOrder = []; anims = []; glows = []; state = "play"; closeAt = 0; busyUntil = 0;
+  try {
+    const b = JSON.parse(store.get("board"));
+    if (b && b.lv === lv && Array.isArray(b.gone))
+      for (const q of b.gone) if (q >= 0 && q < G.P && !drawerOrder.includes(q)) { drawerOrder.push(q); for (const s of socks) if (s.pair === q) s.where = "away"; }
+  } catch (e) {}
+  endBox.classList.add("hidden");
+  hint.classList.toggle("hidden", lv > 2);
+  layout();
+  if (drawerOrder.length === G.P) finish(true);
+}
+const isFree = i => socks[i].where === "pile" && socks[i].above.every(j => socks[j].where !== "pile");
+
+// ---------- layout ----------
+let W, H, dpr, quilt, handBox, drawer, S, ox, oy, rot, quiltCanvas;
+function layout() {
+  W = innerWidth; H = innerHeight; dpr = Math.min(3, window.devicePixelRatio || 1);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+  const hintOn = !hint.classList.contains("hidden");
+  let top = 38;
+  if (hintOn) {
+    hint.style.left = "12px"; hint.style.width = (W - 24) + "px"; hint.style.top = top + "px";
+    top += hint.offsetHeight + 8;
+  }
+  const land = W > H * 1.15;
+  if (!land) {
+    const band = Math.round(Math.min(150, Math.max(118, H * 0.17)));
+    const bottom = H - 10;
+    quilt = { x: 8, y: top, w: W - 16, h: bottom - band - 10 - top };
+    const hw = Math.round((W - 16) * 0.37);
+    handBox = { x: 8, y: bottom - band, w: hw, h: band };
+    drawer = { x: 8 + hw + 10, y: bottom - band, w: W - 16 - hw - 10, h: band };
+  } else {
+    const col = Math.round(Math.min(340, W * 0.3)), x2 = W - 12 - col;
+    quilt = { x: 12, y: top, w: x2 - 12 - 12, h: H - top - 12 };
+    const hh = Math.round(Math.min(200, (H - top - 12) * 0.36));
+    handBox = { x: x2, y: top, w: col, h: hh };
+    drawer = { x: x2, y: top + hh + 12, w: col, h: Math.min(320, H - top - hh - 24) };
+  }
+  rot = quilt.w > quilt.h;
+  const lw = rot ? G.LH : G.LW, lh = rot ? G.LW : G.LH;
+  S = Math.min((quilt.w - 16) / lw, (quilt.h - 16) / lh, 60);
+  ox = quilt.x + (quilt.w - lw * S) / 2; oy = quilt.y + (quilt.h - lh * S) / 2;
+  const k = Math.round(S * dpr * 1.15);                    // a little sharper than the pile needs, for the hand
+  if (k !== spriteK) { spriteK = k; sprites = new Map(); }
+  endBox.style.left = quilt.x + "px"; endBox.style.width = quilt.w + "px";
+  endBox.style.top = (quilt.y + quilt.h / 2 - 23) + "px"; endBox.style.height = "46px";
+  paintQuilt();
+  layoutId++; dirty = true;
+}
+function paintQuilt() {           // the bedspread, drawn once per size
+  quiltCanvas = document.createElement("canvas");
+  quiltCanvas.width = cv.width; quiltCanvas.height = cv.height;
+  const c = quiltCanvas.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = NIGHT; c.fillRect(0, 0, W, H);
+  c.save();
+  c.beginPath(); c.roundRect(quilt.x, quilt.y, quilt.w, quilt.h, 14); c.clip();
+  const sq = Math.max(46, Math.round(Math.min(quilt.w, quilt.h) / 6));
+  seed = 0x51ced;
+  for (let y = quilt.y; y < quilt.y + quilt.h; y += sq) for (let x = quilt.x; x < quilt.x + quilt.w; x += sq) {
+    c.fillStyle = pick(QUILT); c.fillRect(x, y, sq + 1, sq + 1);
+  }
+  c.strokeStyle = STITCH; c.lineWidth = 1; c.setLineDash([4, 4]); c.beginPath();
+  for (let y = quilt.y + sq; y < quilt.y + quilt.h; y += sq) { c.moveTo(quilt.x, y - 3.5); c.lineTo(quilt.x + quilt.w, y - 3.5); }
+  for (let x = quilt.x + sq; x < quilt.x + quilt.w; x += sq) { c.moveTo(x - 3.5, quilt.y); c.lineTo(x - 3.5, quilt.y + quilt.h); }
+  c.stroke(); c.restore();
+  c.setLineDash([]);
+  c.fillStyle = HAND; c.beginPath(); c.roundRect(handBox.x, handBox.y, handBox.w, handBox.h, 12); c.fill();
+  c.strokeStyle = HAND_EDGE; c.setLineDash([5, 5]); c.lineWidth = 1.2;
+  c.beginPath(); c.roundRect(handBox.x + 0.5, handBox.y + 0.5, handBox.w - 1, handBox.h - 1, 12); c.stroke(); c.setLineDash([]);
+}
+
+// ---------- poses: where a sock is on screen ----------
+// { x, y, a, sc, mx } — the turning point on screen, the angle, pixels per unit, and -1..1 for a flipped sock
+function pilePose(s) {
+  if (!rot) return { x: ox + S * s.x, y: oy + S * s.y, a: s.a, sc: S, mx: s.m };
+  return { x: ox + S * s.y, y: oy + S * (G.LW - s.x), a: s.a - Math.PI / 2, sc: S, mx: s.m };
+}
+function centredPose(cx, cy, a, sc, mx, lcx, lcy) {   // places the local point (lcx, lcy) at (cx, cy)
+  const lx = (lcx - OX) * mx, ly = lcy - OY, c = Math.cos(a), s = Math.sin(a);
+  return { x: cx - sc * (lx * c - ly * s), y: cy - sc * (lx * s + ly * c), a, sc, mx };
+}
+function handPose(i, dx) {
+  const sc = Math.min(handBox.w * 0.8 / 2.95, handBox.h * 0.8 / 2.6, S * 1.15);
+  return centredPose(handBox.x + handBox.w / 2 + (dx || 0) * sc, handBox.y + handBox.h / 2 + (dx || 0) * sc * 0.6, -Math.PI / 2 + 0.06, sc, socks[i].m, 0.78, 1.4);
+}
+function slotRect(k) {            // the place of the k-th pair in the drawer
+  const L = drawerLayout(), col = k % L.cols, row = Math.floor(k / L.cols);
+  return { cx: L.x + (col + 0.5) * L.cw, cy: L.y + (row + 0.5) * L.ch, sc: L.sc };
+}
+function drawerLayout() {
+  const top = drawer.h * 0.17, front = drawer.h * 0.15;
+  const ix = drawer.x + 10, iy = drawer.y + top + 6, iw = drawer.w - 20, ih = drawer.h - top - front - 10;
+  let best = null;
+  for (let cols = 1; cols <= G.P; cols++) {
+    const rows = Math.ceil(G.P / cols), sc = Math.min(iw / cols / 2.05, ih / rows / 1.5);
+    if (!best || sc > best.sc) best = { cols, rows, sc };
+  }
+  const cw = iw / best.cols, ch = ih / best.rows;
+  return { x: ix, y: iy, cw, ch, cols: best.cols, sc: Math.min(best.sc, S * 0.8) };
+}
+function slotPose(k, back) {
+  const r = slotRect(k), o = back ? 0.13 : -0.07;
+  return centredPose(r.cx + o * r.sc, r.cy - o * r.sc, -Math.PI / 2, r.sc, 1, 0, 0.72);
+}
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+function mix(p, q, t) {
+  let da = q.a - p.a; da -= Math.round(da / (2 * Math.PI)) * 2 * Math.PI;
+  return { x: lerp(p.x, q.x, t), y: lerp(p.y, q.y, t), a: p.a + da * t, sc: lerp(p.sc, q.sc, t), mx: lerp(p.mx, q.mx, t) };
+}
+function screenToLocal(pose, X, Y) {
+  const dx = (X - pose.x) / pose.sc, dy = (Y - pose.y) / pose.sc, c = Math.cos(pose.a), s = Math.sin(pose.a);
+  return [(dx * c + dy * s) * Math.sign(pose.mx || 1) + OX, -dx * s + dy * c + OY];
+}
+
+// ---------- drawing ----------
+function drawSock(d, pose, o) {   // o: { dim, fold, glow, shadow, lift }
+  o = o || {};
+  const img = spriteOf(d, o.dim), f = pose.sc * dpr / spriteK * (o.lift || 1), k = spriteK;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.translate(pose.x * dpr, pose.y * dpr); ctx.rotate(pose.a);
+  ctx.scale((Math.abs(pose.mx) < 0.02 ? 0.02 : pose.mx) * f, f);
+  if (o.fold) {
+    const x2 = 2.15 - o.fold * 1.5, y2 = 2.97 - o.fold * 1.37;
+    ctx.beginPath(); ctx.roundRect((-SPR_X - OX) * k, (-SPR_Y - OY) * k, (x2 + SPR_X) * k, (y2 + SPR_Y) * k, [0, 0, 0.32 * k, 0.32 * k]); ctx.clip();
+  }
+  if (o.glow) { ctx.shadowColor = o.glow; ctx.shadowBlur = 12 * dpr; }
+  else if (o.shadow) { ctx.shadowColor = "rgba(6,8,22,0.5)"; ctx.shadowBlur = o.shadow * dpr; ctx.shadowOffsetY = o.shadow * 0.35 * dpr; }
+  ctx.drawImage(img, (-SPR_X - OX) * k, (-SPR_Y - OY) * k);
+  if (o.fold > 0.6) {             // the folded end, once the foot is tucked under
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = OUTLINE; ctx.lineWidth = 0.1 * k * (o.fold - 0.6) / 0.4;
+    ctx.beginPath(); ctx.moveTo(-0.5 * k - OX * k, (2.97 - o.fold * 1.37 - 0.08 - OY) * k); ctx.lineTo((0.5 - OX) * k, (2.97 - o.fold * 1.37 - 0.08 - OY) * k); ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawDrawer(now) {
+  const D = drawer, top = D.h * 0.17, front = D.h * 0.15, ih = D.h - top - front;
+  const close = state === "closing" || state === "done" ? (calm.matches ? 1 : ease(Math.min(1, (now - closeAt) / 1100))) : 0;
+  const shift = close * (ih + 2);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(D.x - 4, D.y + top, D.w + 8, D.h); ctx.clip();
+  ctx.translate(0, -shift);
+  ctx.fillStyle = WOOD_EDGE; ctx.beginPath(); ctx.roundRect(D.x + 2, D.y + top - 6, D.w - 4, ih + 6, 4); ctx.fill();
+  ctx.fillStyle = WOOD_IN; ctx.fillRect(D.x + 8, D.y + top, D.w - 16, ih - 4);
+  ctx.fillStyle = "rgba(0,0,0,0.18)"; ctx.fillRect(D.x + 8, D.y + top, D.w - 16, 6);
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath(); ctx.rect(D.x - 4, D.y + top, D.w + 8, D.h); ctx.clip();
+  ctx.translate(0, -shift);
+  drawerOrder.forEach((q, k) => {
+    if (anims.some(a => a.pair === q)) return;
+    const d = G.designs[q];
+    ctx.save(); ctx.translate(0, 0);
+    drawFolded(d, k, shift);
+    ctx.restore();
+  });
+  ctx.restore();
+  // the drawer front with its knob, and the top of the chest
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const fy = D.y + D.h - front - shift;
+  ctx.fillStyle = WOOD_FRONT; ctx.beginPath(); ctx.roundRect(D.x, fy, D.w, front, 4); ctx.fill();
+  ctx.fillStyle = "rgba(255,240,220,0.12)"; ctx.fillRect(D.x + 4, fy + 2, D.w - 8, 2);
+  ctx.fillStyle = KNOB; ctx.beginPath(); ctx.arc(D.x + D.w / 2, fy + front / 2, Math.min(6, front * 0.28), 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = WOOD_TOP; ctx.beginPath(); ctx.roundRect(D.x - 2, D.y, D.w + 4, top, 5); ctx.fill();
+  ctx.fillStyle = "rgba(255,240,220,0.14)"; ctx.fillRect(D.x + 2, D.y + 3, D.w - 4, 2);
+  ctx.fillStyle = "rgba(0,0,0,0.2)"; ctx.fillRect(D.x - 2, D.y + top - 3, D.w + 4, 3);
+}
+function drawFolded(d, k, shift) {
+  for (const back of [true, false]) {
+    const p = slotPose(k, back); p.y -= shift;
+    drawSock(d, p, { fold: 1 });
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+}
+function draw(now) {
+  dirty = false;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(quiltCanvas, 0, 0);
+  drawDrawer(now);
+  glows = glows.filter(g => now < g.until);
+  const flying = new Set();
+  for (const a of anims) for (const i of a.socks) flying.add(i);
+  // the pile is kept as a picture while nothing in it glows, so moving socks cost little
+  const sig = glows.length ? "" : socks.map((s, i) => flying.has(i) ? "f" : s.where[0]).join("") + layoutId;
+  if (sig && sig === pileSig) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(pileCanvas, 0, 0); }
+  else drawPile(now, flying, sig);
+  if (held >= 0 && !flying.has(held)) {
+    const nope = glows.some(g => g.kind === "nope");
+    drawSock(socks[held].d, handPose(held), { shadow: 8, glow: nope ? NOPE : "" });
+  }
+  for (const a of anims) a.draw(now);
+  anims = anims.filter(a => !a.over);
+}
+let pileCanvas = null, pileSig = "", layoutId = 0;
+function drawPile(now, flying, sig) {
+  const main = ctx;
+  if (sig) {
+    if (!pileCanvas || pileCanvas.width !== cv.width || pileCanvas.height !== cv.height) {
+      pileCanvas = document.createElement("canvas"); pileCanvas.width = cv.width; pileCanvas.height = cv.height;
+    }
+    ctx = pileCanvas.getContext("2d");
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+  }
+  for (let i = 0; i < socks.length; i++) {
+    const s = socks[i];
+    if (s.where !== "pile" || flying.has(i)) continue;
+    const g = glows.find(g => g.i === i);
+    let lift = 1;
+    if (g && g.kind === "nope") {                         // a wrong pick rises a little, then settles back
+      const t = (now - g.at) / (g.until - g.at);
+      lift = calm.matches ? 1.04 : 1 + 0.07 * Math.sin(Math.min(1, t * 1.2) * Math.PI);
+    }
+    drawSock(s.d, pilePose(s), { dim: !isFree(i), shadow: 5, glow: g ? (g.kind === "nope" ? NOPE : GLOW) : "", lift });
+  }
+  if (sig) { ctx = main; pileSig = sig; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(pileCanvas, 0, 0); }
+}
+
+// ---------- moves ----------
+function animate(list, dur, pathFn, after) {   // moves socks along pathFn(t) → [[sock, pose, opts], …]
+  const a = { socks: list, t0: performance.now(), over: false, pair: -1 };
+  a.draw = now => {
+    const t = calm.matches ? 1 : Math.min(1, (now - a.t0) / dur);
+    for (const [i, p, o] of pathFn(t)) drawSock(socks[i].d, p, o);
+    if (t >= 1 && !a.over) { a.over = true; if (after) after(); dirty = true; }
+  };
+  anims.push(a);
+  return a;
+}
+function lift(i) {                // from the pile into the hand
+  held = i; socks[i].where = "hand"; busyUntil = performance.now() + 300;
+  const from = pilePose(socks[i]);
+  animate([i], 380, t => [[i, mix(from, handPose(i), ease(t)), { shadow: 8 }]]);
+}
+function putBack() {              // from the hand back to its place in the pile
+  const i = held; held = -1; socks[i].where = "pile"; busyUntil = performance.now() + 300;
+  const from = handPose(i);
+  animate([i], 380, t => [[i, mix(from, pilePose(socks[i]), ease(t)), { shadow: 8 }]]);
+}
+function match(i) {               // the held sock and sock i are a pair: they meet, fold, and go into the drawer
+  const h = held, q = socks[i].pair, k = drawerOrder.length;
+  held = -1; socks[h].where = socks[i].where = "away";
+  drawerOrder.push(q);
+  store.set("board", JSON.stringify({ lv: level, gone: drawerOrder }));
+  const last = drawerOrder.length === G.P;
+  if (last) saved.set(level % TOTAL + 1);                 // progress is kept the moment the pile is cleared
+  const fromI = pilePose(socks[i]), now = performance.now();
+  busyUntil = now + (calm.matches ? 0 : 950);
+  const a = animate([h, i], 1700, t => {
+    const hp = handPose(h), ip = handPose(i, 0.14);
+    ip.mx = socks[h].m;                                    // the second sock turns over to lie on the first
+    if (t < 0.32) return [[h, hp, { shadow: 8 }], [i, mix(fromI, ip, ease(t / 0.32)), { shadow: 8 }]];
+    const meet = handPose(h, 0.07); meet.mx = socks[h].m;
+    if (t < 0.6) {
+      const u = ease((t - 0.32) / 0.28), fold = u, back = mix(hp, handPose(h, -0.06), u), front = mix(ip, meet, u);
+      back.mx = front.mx = socks[h].m;
+      return [[h, back, { shadow: 8, fold }], [i, front, { shadow: 8, fold }]];
+    }
+    const u = ease((t - 0.6) / 0.4), b1 = handPose(h, -0.06), b2 = meet;
+    b1.mx = b2.mx = socks[h].m;
+    const back = mix(b1, slotPose(k, true), u), front = mix(b2, slotPose(k, false), u);
+    return [[h, back, { shadow: 6 * (1 - u), fold: 1 }], [i, front, { shadow: 6 * (1 - u), fold: 1 }]];
+  }, () => { if (last) finish(false); });
+  a.pair = q;
+}
+let finishTimer = 0;
+function finish(already) {        // the pile is empty: the drawer closes, then the next button
+  state = "closing"; closeAt = performance.now() - (already ? 5000 : 0);
+  clearTimeout(finishTimer);
+  finishTimer = setTimeout(() => {
+    state = "done"; dirty = true;
+    endBox.classList.remove("hidden"); nextBtn.focus({ preventScroll: true });
+  }, already || calm.matches ? 0 : 1300);
+}
+function tap(X, Y) {
+  if (state !== "play" || performance.now() < busyUntil) return;
+  if (held >= 0) {                                         // the sock in the hand goes back to the pile
+    const p = handPose(held), [lx, ly] = screenToLocal(p, X, Y);
+    const inBox = X >= handBox.x && X <= handBox.x + handBox.w && Y >= handBox.y && Y <= handBox.y + handBox.h;
+    if (inBox || inSock(lx, ly, 10 / p.sc)) { putBack(); dirty = true; return; }
+  }
+  let hit = -1;
+  for (const e of [0, 9 / S]) {                            // the top sock under the finger, then one just beside it
+    for (let i = socks.length - 1; i >= 0 && hit < 0; i--) {
+      if (socks[i].where !== "pile") continue;
+      const [lx, ly] = screenToLocal(pilePose(socks[i]), X, Y);
+      if (inSock(lx, ly, e)) hit = i;
+    }
+    if (hit >= 0) break;
+  }
+  if (hit < 0) return;
+  const now = performance.now();
+  if (!isFree(hit)) {                                      // the socks lying on it glow softly
+    for (const j of socks[hit].above) if (socks[j].where === "pile") glows.push({ i: j, kind: "on", at: now, until: now + 1300 });
+  } else if (held < 0) lift(hit);
+  else if (socks[hit].pair === socks[held].pair) match(hit);
+  else {
+    glows = glows.filter(g => g.kind !== "nope");
+    glows.push({ i: hit, kind: "nope", at: now, until: now + 900 });
+  }
+  dirty = true;
+}
+
+// ---------- input ----------
+let press = null;
+cv.addEventListener("pointerdown", e => { press = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+cv.addEventListener("pointerup", e => {
+  if (!press || press.id !== e.pointerId) return;
+  const p = press; press = null;
+  if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 24) tap(p.x, p.y);
+});
+cv.addEventListener("pointercancel", () => { press = null; });
+nextBtn.addEventListener("click", () => newLevel(level % TOTAL + 1));
+
+// ---------- loop: about 30 frames a second, and only while something moves ----------
+let last = 0;
+function frame(t) {
+  if (t - last >= 30) {
+    last = t;
+    const moving = anims.length || glows.length || (state !== "play" && t - closeAt < 1300);
+    if (dirty || moving) draw(t);
+  }
+  requestAnimationFrame(frame);
+}
+addEventListener("resize", layout);
+calm.addEventListener && calm.addEventListener("change", () => { dirty = true; });
+
+newLevel(level);
+requestAnimationFrame(t => { last = t; frame(t); });
+
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}
+</script>
+</body>
+</html>
