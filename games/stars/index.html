@@ -345,7 +345,7 @@ function newLevel(lv) {
 }
 
 // ---------- layout ----------
-let W, H, dpr, cx, cy, Rc, fit, land, sk = { x: 0, y: 0, size: 0 }, skyGrad;
+let W, H, dpr, cx, cy, Rc, fit, big = 1, land, sk = { x: 0, y: 0, size: 0 }, skyGrad;
 function layout() {
   W = innerWidth; H = innerHeight; dpr = Math.min(3, window.devicePixelRatio || 1);
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
@@ -369,6 +369,8 @@ function layout() {
   }
   if (land) sketchBtn.style.transform = "";
   fit = Rc * 0.92;
+  big = Math.max(1, Math.min(1.5, fit / 200));       // larger stars and sketch on a large screen
+  if (land) { sk.size = Math.round(sk.size * big); sk.x = 24 + sk.size / 2; sk.y = 96 + sk.size / 2; }
   const by = H - bottom + 30;
   endBox.style.top = by + "px";
   rulesText.style.left = "16px"; rulesText.style.width = (W - 32) + "px"; rulesText.style.top = (H - bottom + 14) + "px";
@@ -490,7 +492,7 @@ function draw(now) {
     const s = L.stars[i];
     if (s.sx < -10 || s.sy < -10 || s.sx > W + 10 || s.sy > H + 10) continue;
     const m = s.mag, tw = still ? 1 : 1 + 0.14 * Math.sin(ts * s.speed + s.phase);
-    const r = Math.max(0.9, Math.min(4.4, 0.8 + 0.5 * (6.5 - m)));
+    const r = big * Math.max(0.9, Math.min(4.4, 0.8 + 0.5 * (6.5 - m)));
     let a = Math.max(0.5, Math.min(1, 0.5 + 0.12 * (6.5 - m))) * tw;
     if (s.fig && glow + settled > 0) a = Math.min(1, a + 0.3 * (glow + settled));
     if (m < 2.8 || (s.fig && glow > 0)) {
@@ -506,7 +508,7 @@ function draw(now) {
   if (state === "play" && sketchShown) drawSketch(ang);
 }
 function drawSketch(ang) {
-  const st = SKETCH[Math.min(2, L.kn.stage)], half = st.size / 2, co = Math.cos(ang), si = Math.sin(ang);
+  const st = SKETCH[Math.min(2, L.kn.stage)], half = sk.size / 2, co = Math.cos(ang), si = Math.sin(ang);
   let rx = 0; for (let i = 0; i < L.nFig; i++) rx = Math.max(rx, Math.hypot(L.stars[i].x, L.stars[i].y));
   const sc = (half - 5) / (rx || 1), P = s => [sk.x + sc * (s.x * co - s.y * si), sk.y - sc * (s.x * si + s.y * co)];
   ctx.strokeStyle = rgba([200, 214, 248], st.alpha * 0.8); ctx.lineWidth = 1.3;
