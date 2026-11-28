@@ -10,6 +10,8 @@
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="icon" href="../../icon-192.png">
 <link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<script>document.title = sleepLang.tr("Embers", "Braises");</script>
 <style>
   html, body { margin: 0; height: 100%; background: #1c1512; overflow: hidden;
     touch-action: manipulation; -webkit-user-select: none; user-select: none;
@@ -17,7 +19,7 @@
   canvas { position: fixed; inset: 0; display: block; }
   button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
     color: #f0dcc6; background: #2a1d17; border: 1px solid #7a5644; border-radius: 6px;
-    width: 128px; padding: 15px 0; cursor: pointer; }
+    min-width: 128px; padding: 15px 14px; cursor: pointer; }
   button:active { background: #21160f; }
   button:focus-visible { outline: 2px solid #f0dcc6; outline-offset: 3px; }
   button.quiet { color: #a8907c; border-color: #4e3a2f; }
@@ -26,18 +28,18 @@
   #home:focus-visible { outline: 2px solid #f0dcc6; outline-offset: 3px; }
   #lvl { position: fixed; height: 28px; font: 13px/28px ui-monospace, Menlo, Consolas, monospace;
     letter-spacing: .08em; color: #c4ab94; }
-  #speed { position: fixed; width: auto; min-width: 44px; height: 28px; padding: 0 12px; font-size: 13px; }
+  #speed { position: fixed; min-width: 44px; height: 28px; padding: 0 12px; font-size: 13px; }
   #speed::before { content: ""; position: absolute; inset: -8px; }
-  #act { position: fixed; }
+  #act { position: fixed; transform: translateX(-50%); }
   .hidden { display: none !important; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<a id="home" href="../../index.html">‹ all games</a>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
 <div id="lvl"></div>
 <button id="speed">1×</button>
-<button id="act">breathe</button>
+<button id="act"></button>
 <script>
 "use strict";
 // ---------- settings ----------
@@ -271,7 +273,8 @@ function finish(s) {             // the fire settles: living cells start to cool
 function setButton() {
   actBtn.style.background = "";
   actBtn.classList.toggle("hidden", state === "won");
-  actBtn.textContent = { edit: "breathe", run: "stop", ended: "again", won: "next" }[state];
+  actBtn.textContent = { edit: sleepLang.tr("breathe", "souffler"), run: sleepLang.tr("stop", "arrêter"),
+    ended: sleepLang.tr("again", "recommencer"), won: sleepLang.tr("next", "suivant") }[state];
   actBtn.classList.toggle("quiet", state === "edit" && !sparks.size);
 }
 
@@ -286,7 +289,7 @@ function layout() {
   const rowY = oy + B + 14;
   lvlLabel.style.top = rowY + "px"; lvlLabel.style.left = ox + "px";
   speedBtn.style.top = rowY + "px"; speedBtn.style.right = (W - ox - B) + "px";
-  actBtn.style.top = (rowY + 28 + 52) + "px"; actBtn.style.left = Math.round(W / 2 - 64) + "px";
+  actBtn.style.top = (rowY + 28 + 52) + "px"; actBtn.style.left = Math.round(W / 2) + "px";
   glow = document.createElement("canvas");                    // one soft glow, reused for every hot cell
   const gs = Math.max(16, Math.round(c * 3 * dpr)); glow.width = glow.height = gs;
   const g = glow.getContext("2d"), rg = g.createRadialGradient(gs / 2, gs / 2, 0, gs / 2, gs / 2, gs / 2);
