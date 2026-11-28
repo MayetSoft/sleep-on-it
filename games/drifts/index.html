@@ -10,6 +10,8 @@
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="icon" href="../../icon-192.png">
 <link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<script>document.title = sleepLang.tr("Drifts", "Congères");</script>
 <style>
   html, body { margin: 0; height: 100%; background: #0a1430; overflow: hidden;
     touch-action: none; -webkit-user-select: none; user-select: none;
@@ -17,7 +19,7 @@
   canvas { position: fixed; inset: 0; display: block; touch-action: none; }
   button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
     color: #e6eefb; background: #16264d; border: 1px solid #5f78a8; border-radius: 6px;
-    width: 104px; padding: 14px 0; cursor: pointer; }
+    min-width: 104px; padding: 14px 14px; cursor: pointer; }
   button:active { background: #101c3b; }
   button:focus-visible { outline: 2px solid #e6eefb; outline-offset: 3px; }
   #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px;
@@ -26,9 +28,11 @@
   #home:focus-visible { outline: 2px solid #e6eefb; outline-offset: 3px; }
   #lvl { position: fixed; top: calc(8px + env(safe-area-inset-top)); height: 16px; line-height: 16px;
     font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #b4c4e2; }
-  #speed { position: fixed; width: auto; min-width: 52px; height: 44px; padding: 0 14px; font-size: 13px; }
+  #speed { position: fixed; min-width: 52px; height: 44px; padding: 0 14px; font-size: 13px; }
   #hint { position: fixed; left: 0; right: 0; text-align: center; padding: 0 8px;
-    font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .03em; color: #e3ebf8; pointer-events: none; }
+    font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .03em; color: #e3ebf8; pointer-events: none; text-wrap: balance;
+    text-shadow: 0 0 3px #0a1430, 0 0 6px #0a1430, 0 0 10px #0a1430; }
+  #hint span span { white-space: nowrap; }
   #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; }
   #end button { pointer-events: auto; }
   .hidden { display: none !important; }
@@ -36,11 +40,11 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<a id="home" href="../../index.html">‹ all games</a>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
 <div id="lvl"></div>
-<div id="hint" class="hidden">tap to add a fence · tap to turn · drag to move</div>
+<div id="hint" class="hidden"><span class="en"><span>tap to add a fence ·</span> <span>tap to turn ·</span> <span>drag to move</span></span><span class="fr"><span>touchez pour poser une barrière ·</span> <span>touchez-la pour la tourner ·</span> <span>glissez pour la déplacer</span></span></div>
 <button id="speed">1×</button>
-<div id="end" class="hidden"><button id="next">next</button></div>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
 <script>
 "use strict";
 // ---------- settings ----------
@@ -535,6 +539,7 @@ function layout() {
   speedBtn.style.top = barY + "px";
   endBox.style.top = (oy + 15 * c) + "px";
   hintBox.style.top = (oy + 5 * c) + "px";
+  hintBox.style.left = hintBox.style.right = Math.max(0, ox - 8) + "px";   // the hint stays over the field
 }
 const inField = (px, py) => px >= ox && px < ox + GW * c && py >= oy && py < oy + GH * c;
 const inTray = (px, py) => py >= barY - 4 && py < barY + 50 && px >= ox - 8 && px < W - (W - (ox + GW * c)) - 70;
