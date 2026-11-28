@@ -8,6 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Sleep on it</title>
+<script src="lang.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -52,6 +53,11 @@
   .notes p { margin: 0 0 1rem; max-width: 32rem; }
   footer { color: var(--muted); font-size: .9rem; margin-top: 2.5rem; }
   footer a { color: var(--text); }
+  footer p { margin: 0 0 .6rem; }
+  .langs button { font: inherit; font-size: .9rem; color: var(--muted); background: none; border: 1px solid #54402f;
+    border-radius: 6px; padding: .35rem .8rem; cursor: pointer; }
+  html[lang="en"] .langs button[lang="en"], html[lang="fr"] .langs button[lang="fr"] { color: var(--text); border-color: var(--muted); }
+  .langs button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 </style>
 </head>
 <body>
@@ -61,94 +67,25 @@
     <canvas id="hero" aria-hidden="true"></canvas>
   </header>
 
-  <p class="intro">Small, slow games for the last minutes of the day. Each one gives your mind something gentle to follow until it lets go.</p>
+  <p class="intro"><span class="en">Small, slow games for the last minutes of the day. Each one gives your mind something gentle to follow until it lets go.</span><span class="fr">De petits jeux lents pour les dernières minutes de la journée. Chacun donne à l'esprit quelque chose de doux à suivre, jusqu'à ce qu'il lâche prise.</span></p>
 
   <section aria-labelledby="games-title">
-    <h2 id="games-title">The games</h2>
+    <h2 id="games-title"><span class="en">The games</span><span class="fr">Les jeux</span></h2>
     <ul class="games">
-      <li class="game">
-        <img src="games/ants/icon.png" alt="">
-        <div>
-          <h3>Ants</h3>
-          <p>Choose colour boxes and send ants to carry a pixel picture home, one cube at a time. Five hundred pictures, from a snail to a castle.</p>
-          <a class="play" href="games/ants/index.html">Play Ants</a>
-        </div>
-      </li>
-      <li class="game">
-        <img src="games/opossums/icon.png" alt="">
-        <div>
-          <h3>Opossums</h3>
-          <p>Place one sleepy opossum in every row, column and coloured patch, keeping them apart so no two touch. When all is right, they curl up and fall asleep.</p>
-          <a class="play" href="games/opossums/index.html">Play Opossums</a>
-        </div>
-      </li>
-      <li class="game">
-        <img src="games/garden/icon.png" alt="">
-        <div>
-          <h3>Japanese garden</h3>
-          <p>Lay out stones, lanterns, pines, stepping stones, a pond and a little bridge on raked gravel, following a few gentle rules of harmony.</p>
-          <a class="play" href="games/garden/index.html">Play Japanese garden</a>
-        </div>
-      </li>
-      <li class="game">
-        <img src="games/mowing/icon.png" alt="">
-        <div>
-          <h3>Mowing</h3>
-          <p>Draw a route for a little mower and watch it cut light and dark stripes. Cut grass slowly grows back, so the whole lawn has to be fresh at the same moment.</p>
-          <a class="play" href="games/mowing/index.html">Play Mowing</a>
-        </div>
-      </li>
-      <li class="game">
-        <img src="games/embers/icon.png" alt="">
-        <div>
-          <h3>Embers</h3>
-          <p>Place a few sparks and watch the Game of Life spread them like glowing embers. Choose sparks whose fire reaches every ringed cell.</p>
-          <a class="play" href="games/embers/index.html">Play Embers</a>
-        </div>
-      </li>
-      <li class="game">
-        <img src="games/ink/icon.png" alt="">
-        <div>
-          <h3>Ink</h3>
-          <p>Let drops of coloured ink fall into a tank and watch them bloom and mix. Place each drop so the clouds settle into the dotted picture.</p>
-          <a class="play" href="games/ink/index.html">Play Ink</a>
-        </div>
-      </li>
-      <li class="game">
-        <img src="games/rain/icon.png" alt="">
-        <div>
-          <h3>Rain on the window</h3>
-          <p>Draw wet streaks on a night window to gather raindrops into bigger drops, and guide a drop big enough into each ring on the sill.</p>
-          <a class="play" href="games/rain/index.html">Play Rain on the window</a>
-        </div>
-      </li>
-      <li class="game">
-        <img src="games/drifts/icon.png" alt="">
-        <div>
-          <h3>Drifts</h3>
-          <p>Snow falls on a quiet valley and settles into soft drifts. Place a few wooden fences to steer it until every marked hollow is full.</p>
-          <a class="play" href="games/drifts/index.html">Play Drifts</a>
-        </div>
-      </li>
-      <li class="game">
-        <img src="games/paint/icon.png" alt="">
-        <div>
-          <h3>Watching paint dry</h3>
-          <p>Paint a faint mural one stencil at a time, finding the order in which the coats cover each other. Each fresh coat shines wet and slowly dries to matte.</p>
-          <a class="play" href="games/paint/index.html">Play Watching paint dry</a>
-        </div>
-      </li>
+<!-- games -->
     </ul>
   </section>
 
   <section class="notes" aria-labelledby="notes-title">
-    <h2 id="notes-title">How it plays</h2>
-    <p>Everything runs on your phone. Add the page to your home screen and it opens like an app, plays offline, and works in airplane mode.</p>
-    <p>Every game is a small puzzle with numbered levels, and a finished level simply offers the next one. Each game moves at an unhurried pace and keeps its colours easy to see in the dark. Your progress stays in your browser, on your device.</p>
+    <h2 id="notes-title"><span class="en">How it plays</span><span class="fr">Comment ça marche</span></h2>
+    <p><span class="en">Everything runs on your phone. Add the page to your home screen and it opens like an app, plays offline, and works in airplane mode.</span><span class="fr">Tout fonctionne sur votre téléphone. Ajoutez la page à l'écran d'accueil : elle s'ouvre comme une application, joue hors ligne et marche en mode avion.</span></p>
+    <p><span class="en">Every game is a small puzzle with numbered levels, and a finished level simply offers the next one. Each game moves at an unhurried pace and keeps its colours easy to see in the dark. Your progress stays in your browser, on your device.</span><span class="fr">Chaque jeu est un petit casse-tête aux niveaux numérotés ; un niveau terminé propose simplement le suivant. Tout avance sans hâte, avec des couleurs faciles à voir dans le noir. Votre progression reste dans votre navigateur, sur votre appareil.</span></p>
   </section>
 
   <footer>
-    <p>Made by MayetSoft. The source code is on <a href="https://github.com/mayetsoft/sleep-on-it">GitHub</a>.</p>
+    <p><span class="en">Made by MayetSoft. The source code is on <a href="https://github.com/mayetsoft/sleep-on-it">GitHub</a>.</span><span class="fr">Fait par MayetSoft. Le code source est sur <a href="https://github.com/mayetsoft/sleep-on-it">GitHub</a>.</span></p>
+    <p><a href="legal/index.html"><span class="en">Legal notice and privacy</span><span class="fr">Mentions légales et vie privée</span></a></p>
+    <p class="langs"><button type="button" onclick="sleepLang.set('en')" lang="en">English</button> <button type="button" onclick="sleepLang.set('fr')" lang="fr">Français</button></p>
   </footer>
 </main>
 
