@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1c2244">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Village lights</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #1c2244; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
+    color: #ece6f6; background: #262c50; border: 1px solid #6a6f9e; border-radius: 6px;
+    min-width: 104px; height: 46px; padding: 0 16px; cursor: pointer; }
+  button:active { background: #1e2342; }
+  button:focus-visible, #home:focus-visible { outline: 2px solid #ece6f6; outline-offset: 3px; }
+  #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px; padding: 4px 0;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #a9aed0; text-decoration: none; }
+  #lvl { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 12px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #a9aed0; }
+  #rules { position: fixed; left: 0; right: 0; margin: 0 auto; max-width: 400px; padding: 10px 16px;
+    box-sizing: border-box; text-align: center; font: 13px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #e2def0; background: rgba(28, 34, 68, 0.82); border-radius: 8px;
+    bottom: calc(80px + env(safe-area-inset-bottom)); }
+  #tools, #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; gap: 10px;
+    bottom: calc(18px + env(safe-area-inset-bottom)); }
+  #tools button { min-width: 0; padding: 0 14px; font-size: 13px; color: #d3d0e6; }
+  .hidden { display: none !important; }
+  .gone { visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+<div id="lvl"></div>
+<p id="rules" class="hidden"><span class="en">tap a house: its light switches, and so do the lights of the houses joined to it by a lane.<br>put the whole village to sleep: every window dark.</span><span class="fr">touchez une maison&nbsp;: sa lumière s'allume ou s'éteint, comme celles des maisons reliées à elle par un chemin.<br>endormez tout le village&nbsp;: plus une seule fenêtre allumée.</span></p>
+<div id="tools"><button id="rulesBtn"><span class="en">rules</span><span class="fr">règles</span></button><button id="restart"><span class="en">restart</span><span class="fr">recommencer</span></button><button id="undo"><span class="en">undo</span><span class="fr">annuler</span></button></div>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
+<script>
+"use strict";
+// ---------- puzzle core ----------
+// seeded random
+let seed = 0;
+function rnd() { // mulberry32
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function seedFor(n) {            // a fixed scramble of the level number
+  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+
+// ---------- levels: size, lanes and depth grow with the level number ----------
+const TOTAL = 200;
+const THEMES = ["terrace", "square", "harbour", "hill", "snow", "river"];
+const themeFor = lv => THEMES[(lv - 1 + Math.floor((lv - 1) / 6)) % 6];   // never the same village twice in a row
+const hardFor = lv => lv > 5 && lv % 5 === 0;                             // every fifth level a bigger, deeper village
+function paramsFor(lv) {
+  const f = (lv - 1) / (TOTAL - 1), hard = hardFor(lv);
+  const n = Math.min(24, Math.round(5 + 15 * Math.pow(f, 0.75)) + (hard ? 3 : 0));      // houses
+  const extra = Math.min(0.8, 0.08 + 0.45 * f + (hard ? 0.15 : 0));                   // chance of each extra lane
+  let lo = lv === 1 ? 1 : Math.round(2 + 4 * Math.pow(f, 0.85)), hi = lv === 1 ? 1 : lo + 1;  // fewest taps needed
+  if (hard) { lo += 1; hi += 2; }
+  return { n, extra, lo, hi, hard };
+}
+
+// ---------- geometry (a village lives in a 100 x 140 box; houses sit between y = 34 and y = 132) ----------
+const BOX_W = 100, BOX_H = 140, HORIZON = 30, TOP = 36, BOTTOM = 131;
+const d2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+function segDist(p, a, b) {
+  const vx = b.x - a.x, vy = b.y - a.y, L = vx * vx + vy * vy;
+  const t = L ? Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / L)) : 0;
+  return Math.hypot(p.x - a.x - t * vx, p.y - a.y - t * vy);
+}
+const orient = (a, b, c) => Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+function crosses(a, b, c, d) {   // two lanes cross (lanes meeting at a house do not count)
+  if (a === c || a === d || b === c || b === d) return false;
+  return orient(a, b, c) * orient(a, b, d) < 0 && orient(c, d, a) * orient(c, d, b) < 0;
+}
+function dart(n, dmin, inside, pts, tries) {   // random houses, never closer than dmin
+  for (let t = 0; t < tries && pts.length < n; t++) {
+    const p = { x: rnd() * BOX_W, y: TOP + rnd() * (BOTTOM - TOP) };
+    const m = dmin * 0.5;
+    if (p.x < m || p.x > BOX_W - m || !inside(p)) continue;
+    if (pts.some(q => d2(p, q) < dmin * dmin)) continue;
+    pts.push(p);
+  }
+  return pts;
+}
+function gabriel(pts) {          // pairs of houses with no third house inside the circle on their lane
+  const E = [];
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+    const m = { x: (pts[i].x + pts[j].x) / 2, y: (pts[i].y + pts[j].y) / 2 }, r = d2(pts[i], pts[j]) / 4;
+    if (!pts.some((p, k) => k !== i && k !== j && d2(p, m) < r)) E.push([i, j]);
+  }
+  return E;
+}
+const dminFor = (area, n) => Math.min(24, 0.8 * Math.sqrt(area / n));
+
+// ---------- the six villages ----------
+const VILLAGES = {
+  terrace(n, sq) {               // rows of terraced houses; a lane runs along each row, a few lanes climb between rows
+    const rows = n <= 6 ? 1 : n <= 12 ? 2 : n <= 18 ? 3 : 4;
+    const counts = Array(rows).fill(Math.floor(n / rows));
+    for (const r of shuffle([...Array(rows).keys()]).slice(0, n % rows)) counts[r]++;
+    const pts = [], must = [], cand = [], rowOf = [];
+    let dmin = 99;
+    for (let r = 0; r < rows; r++) {
+      const y = rows === 1 ? 88 : 46 + r * (80 / (rows - 1)), c = counts[r], sx = 90 / c;
+      const shift = (rnd() - 0.5) * sx * 0.5;
+      dmin = Math.min(dmin, sx);
+      if (rows > 1) dmin = Math.min(dmin, 80 / (rows - 1));
+      for (let i = 0; i < c; i++) {
+        if (i) must.push([pts.length - 1, pts.length]);
+        rowOf.push(r);
+        pts.push({ x: 5 + sx * (i + 0.5) + shift, y: y + (rnd() - 0.5) * 1.5 });
+      }
+    }
+    for (let i = 0; i < pts.length; i++) {
+      const below = pts.map((p, j) => j).filter(j => rowOf[j] === rowOf[i] + 1).sort((a, b) => d2(pts[a], pts[i]) - d2(pts[b], pts[i]));
+      for (const j of below.slice(0, 2)) cand.push([i, j]);
+    }
+    return { pts, must, cand, dmin: dmin * 0.98, rows: [...new Set(pts.map(p => Math.round(p.y)))] };
+  },
+  square(n, sq) {                // houses around a square with a fountain, more houses beyond
+    const c = { x: 50, y: 84 };
+    const m = n <= 7 ? n : Math.max(6, Math.round(n * 0.5));
+    let dmin = dminFor(96 * 94, n) * sq;
+    const R = Math.min(34, Math.max(17, dmin / (2 * Math.sin(Math.PI / m)) * 1.05));
+    const a0 = rnd() * Math.PI * 2, pts = [], must = [];
+    for (let k = 0; k < m; k++) {
+      const a = a0 + (k + (rnd() - 0.5) * 0.25) * 2 * Math.PI / m;
+      pts.push({ x: c.x + R * Math.cos(a), y: c.y + R * Math.sin(a) * 1.0 });
+      if (k) must.push([k - 1, k]);
+    }
+    must.push([m - 1, 0]);
+    dmin = Math.min(dmin, 2 * R * Math.sin(Math.PI / m) * 0.8);
+    dart(n, dmin, p => Math.hypot(p.x - c.x, p.y - c.y) > R + dmin * 0.85, pts, 6000);
+    const cand = gabriel(pts).filter(([a, b]) => segDist(c, pts[a], pts[b]) > R * 0.72);
+    return { pts, must, cand, dmin, centre: c, R };
+  },
+  harbour(n, sq) {               // a quay along the sea, cottages climbing the slope behind it
+    const q = Math.min(n, Math.max(3, Math.round(n * 0.32)));
+    let dmin = Math.min(dminFor(96 * 66, n) * sq, 88 / q);
+    const pts = [], must = [], sx = 88 / q;
+    for (let i = 0; i < q; i++) {
+      pts.push({ x: 6 + sx * (i + 0.5) + (rnd() - 0.5) * sx * 0.2, y: 108 + (rnd() - 0.5) * 2 });
+      if (i) must.push([i - 1, i]);
+    }
+    dart(n, dmin, p => p.y < 104 - dmin * 0.5 && p.y > TOP + 2, pts, 6000);
+    return { pts, must, cand: gabriel(pts), dmin, sea: 116 };
+  },
+  hill(n, sq) {                  // a hill village, wide at the foot and narrow at the top
+    const dmin = dminFor(70 * 90, n) * sq;
+    const hw = y => 8 + (y - 34) * 0.56;
+    const pts = dart(n, dmin, p => Math.abs(p.x - 50) < hw(p.y) - dmin * 0.25 && p.y > 40, [], 6000);
+    return { pts, must: [], cand: gabriel(pts), dmin, peak: 34 };
+  },
+  snow(n, sq) {                  // a snowy hamlet among the pines
+    const dmin = dminFor(80 * 82, n) * sq;
+    const pts = dart(n, dmin, p => Math.abs((p.x - 50) / 47) ** 3 + Math.abs((p.y - 84) / 48) ** 3 < 1, [], 6000);
+    return { pts, must: [], cand: gabriel(pts), dmin };
+  },
+  river(n, sq) {                 // a river winds through; lanes cross it on a few bridges
+    const A = 7 + rnd() * 7, w = Math.PI * 2 / (70 + rnd() * 50), ph = rnd() * 6.3;
+    const rx = y => 50 + A * Math.sin(y * w + ph), half = 4.5;
+    const dmin = dminFor(84 * 90, n) * sq;
+    const pts = dart(n, dmin, p => Math.abs(p.x - rx(p.y)) > half + dmin * 0.45, [], 6000);
+    const side = p => p.x < rx(p.y);
+    const all = gabriel(pts), cand = all.filter(([a, b]) => side(pts[a]) === side(pts[b]));
+    const over = all.filter(([a, b]) => side(pts[a]) !== side(pts[b]) && d2(pts[a], pts[b]) < (2.6 * dmin) ** 2)
+      .sort((e, f) => d2(pts[e[0]], pts[e[1]]) - d2(pts[f[0]], pts[f[1]]));
+    const want = n < 10 ? 1 : n < 17 ? 2 : 3, must = [];
+    for (const e of shuffle(over.slice(0, want + 3))) {
+      if (must.length >= want) break;
+      const y = (pts[e[0]].y + pts[e[1]].y) / 2;
+      if (must.every(f => Math.abs((pts[f[0]].y + pts[f[1]].y) / 2 - y) > 2.2 * dmin)) must.push(e);
+    }
+    if (!must.length) return null;
+    return { pts, must, cand, dmin, river: { A, w, ph, half } };
+  },
+};
+
+// lanes: the theme's own lanes, then the shortest lanes that join everything, then extra lanes by chance
+function buildLanes(pts, must, cand, extra, dmin) {
+  const n = pts.length, len = e => d2(pts[e[0]], pts[e[1]]);
+  const clear = e => pts.every((p, k) => k === e[0] || k === e[1] || segDist(p, pts[e[0]], pts[e[1]]) > 0.42 * dmin);
+  cand = cand.filter(clear).sort((a, b) => len(a) - len(b));
+  const up = [...Array(n).keys()], find = i => up[i] === i ? i : (up[i] = find(up[i]));
+  const lanes = [], has = new Set(), key = e => Math.min(e[0], e[1]) * 64 + Math.max(e[0], e[1]);
+  const fits = e => !lanes.some(f => crosses(pts[e[0]], pts[e[1]], pts[f[0]], pts[f[1]]));
+  const add = e => { lanes.push(e); has.add(key(e)); up[find(e[0])] = find(e[1]); };
+  for (const e of must) if (!has.has(key(e))) add(e);
+  for (const e of cand) if (find(e[0]) !== find(e[1]) && fits(e)) add(e);
+  for (let i = 1; i < n; i++) if (find(i) !== find(0)) return null;
+  for (const e of cand) if (!has.has(key(e)) && len(e) < (2.4 * dmin) ** 2 && rnd() < extra && fits(e)) add(e);
+  return lanes;
+}
+
+// small things in the empty places: trees, pines, boats
+function decorate(v) {
+  const { pts, lanes, dmin } = v, deco = [];
+  const free = p => pts.every(q => d2(p, q) > (0.7 * dmin) ** 2) &&
+    lanes.every(([a, b]) => segDist(p, pts[a], pts[b]) > 0.4 * dmin) && deco.every(q => d2(p, q) > (0.45 * dmin) ** 2);
+  const kind = { terrace: "round", square: "round", harbour: "round", hill: "cypress", snow: "pine", river: "round" }[v.theme];
+  const want = Math.round(pts.length * (v.theme === "snow" ? 0.9 : 0.5));
+  for (let t = 0; t < 900 && deco.length < want; t++) {
+    const p = { x: 4 + rnd() * 92, y: TOP - 2 + rnd() * (BOTTOM - TOP + 6), kind, s: 0.8 + rnd() * 0.4 };
+    if (v.sea && p.y > v.sea - 6) continue;
+    if (v.river && Math.abs(p.x - riverX(v.river, p.y)) < v.river.half + 3) continue;
+    if (v.centre && Math.hypot(p.x - v.centre.x, p.y - v.centre.y) < v.R) continue;
+    if (v.theme === "hill" && Math.abs(p.x - 50) > 8 + (p.y - 34) * 0.56) continue;
+    if (v.theme === "snow" && Math.abs((p.x - 50) / 50) ** 3 + Math.abs((p.y - 84) / 52) ** 3 > 1.15) continue;
+    if (v.theme === "terrace" && v.rows.some(y => Math.abs(p.y - y) < dmin * 0.55)) continue;
+    if (free(p)) deco.push(p);
+  }
+  if (v.sea) for (let k = 0; k < 2 + (pts.length > 12 ? 1 : 0); k++) deco.push({ kind: "boat", x: 12 + (k + rnd() * 0.6) * 76 / 3, y: v.sea + 10 + rnd() * 8, s: 0.9 + rnd() * 0.3, ph: rnd() * 6.3 });
+  return deco;
+}
+const riverX = (r, y) => 50 + r.A * Math.sin(y * r.w + r.ph);
+
+function village(lv, P, attempt) {
+  const theme = themeFor(lv), sq = Math.pow(0.95, attempt % 8);
+  const g = VILLAGES[theme](P.n, sq);
+  if (!g || g.pts.length < P.n) return null;
+  const lanes = buildLanes(g.pts, g.must, g.cand, P.extra, g.dmin);
+  if (!lanes) return null;
+  const v = { ...g, theme, lanes };
+  // each house's look: wall and roof colour, width, windows, door side
+  v.looks = g.pts.map(() => ({ wall: rnd(), roof: rnd(), wf: 0.9 + rnd() * 0.22, win: rnd() < 0.55 ? 2 : 1, door: rnd() < 0.5 ? -1 : 1, chim: rnd() < 0.7 }));
+  v.deco = decorate(v);
+  return v;
+}
+
+// ---------- the solver: lights out over GF(2), every house a bit ----------
+const popc = v => { v = v - ((v >>> 1) & 0x55555555); v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return (((v + (v >>> 4)) & 0xF0F0F0F) * 0x1010101) >>> 24; };
+function rowsOf(n, lanes) {      // rows[i]: the houses a tap on house i switches (itself and its lane neighbours)
+  const r = []; for (let i = 0; i < n; i++) r.push(1 << i);
+  for (const [a, b] of lanes) { r[a] |= 1 << b; r[b] |= 1 << a; }
+  return r;
+}
+function pressAll(rows, x) { let b = 0; for (let i = 0; x; i++, x >>>= 1) if (x & 1) b ^= rows[i]; return b; }
+// fewest taps that turn every light in b off: gaussian elimination, then every choice in the null space
+function solve(rows, b) {
+  const n = rows.length, A = rows.slice(), rhs = []; for (let i = 0; i < n; i++) rhs.push((b >>> i) & 1);
+  const piv = [], isPiv = new Uint8Array(n); let r = 0;
+  for (let c = 0; c < n && r < n; c++) {
+    let p = r; while (p < n && !((A[p] >>> c) & 1)) p++;
+    if (p === n) continue;
+    [A[p], A[r]] = [A[r], A[p]]; [rhs[p], rhs[r]] = [rhs[r], rhs[p]];
+    for (let k = 0; k < n; k++) if (k !== r && ((A[k] >>> c) & 1)) { A[k] ^= A[r]; rhs[k] ^= rhs[r]; }
+    piv.push(c); isPiv[c] = 1; r++;
+  }
+  for (let k = r; k < n; k++) if (rhs[k]) return null;          // no answer (never happens for built levels)
+  let x = 0; for (let k = 0; k < r; k++) if (rhs[k]) x |= 1 << piv[k];
+  const basis = [];
+  for (let f = 0; f < n; f++) if (!isPiv[f]) {
+    let v = 1 << f; for (let k = 0; k < r; k++) if ((A[k] >>> f) & 1) v |= 1 << piv[k];
+    basis.push(v);
+  }
+  let best = x, bm = popc(x), cur = x;
+  if (basis.length <= 16) for (let g = 1; g < (1 << basis.length); g++) {
+    cur ^= basis[31 - Math.clz32(g & -g)];                       // gray code: one basis vector changes at a time
+    const w = popc(cur); if (w < bm) { bm = w; best = cur; }
+  }
+  return { x: best, m: bm, nullity: basis.length, exact: basis.length <= 16 };
+}
+
+// a level: an all-dark village, a few random taps to light it, the solver's fewest taps in the wanted range
+function generate(lv) {
+  const P = paramsFor(lv), base = seedFor(lv);
+  let best = null;
+  for (let a = 0; a < 400; a++) {
+    seed = (base + Math.imul(a, 0x9e3779b1)) | 0;
+    const v = village(lv, P, a);
+    if (!v) continue;
+    const n = v.pts.length, rows = rowsOf(n, v.lanes);
+    if (solve(rows, 0).nullity > 8) continue;
+    for (let t = 0; t < 30; t++) {
+      const k = Math.min(n, ri(P.lo, P.hi + 1));
+      let x = 0; for (const i of shuffle([...Array(n).keys()]).slice(0, k)) x |= 1 << i;
+      const b = pressAll(rows, x); if (popc(b) < 2) continue;
+      const s = solve(rows, b);
+      const miss = s.m < P.lo ? P.lo - s.m : Math.max(0, s.m - P.hi);
+      const lvl = { ...v, rows, start: b, answer: s.x, m: s.m, miss, tries: a + 1, P };
+      if (!miss) return lvl;
+      if (!best || miss < best.miss) best = lvl;
+    }
+  }
+  return best;
+}
+// ---------- end core ----------
+
+// ---------- look ----------
+const T = sleepLang.tr;
+document.title = T("Village lights", "Le village s'endort");
+const SKY = { dusk: ["#1c2244", "#3f3a6e", "#6b5584"], night: ["#0f1430", "#1d2550", "#2c3463"] };
+const FAR = ["#2b2d52", "#1a1f3d"];
+const LIT = "#ffd36e", LIT_EDGE = "#ffefb8", DARK_WIN = "#232a46";
+const PAL = {
+  terrace: { ground: "#353f52", lane: "#8a8b9c", walls: ["#cda57f", "#bb8a6c", "#b4a894", "#c9b58e", "#a58f86"], roofs: ["#5c4a62", "#6c4d4f", "#4e5470"], tree: "#2f4a46" },
+  square:  { ground: "#3a3d55", lane: "#8c879c", walls: ["#d8bb8e", "#cc9272", "#b9a8cc", "#a3b9a9", "#d4c69c"], roofs: ["#a7583f", "#8e4b3f", "#6f4c5d"], tree: "#30503f", plaza: "#55566e" },
+  harbour: { ground: "#344846", lane: "#8b9993", walls: ["#e2d8c4", "#9fbbd2", "#dba27c", "#cdc57e", "#a9c9b2"], roofs: ["#505e78", "#7c4b44", "#404e66"], tree: "#2b4a40", sea: "#1d3a5e", sea2: "#2a4d74" },
+  hill:    { ground: "#2f3a4a", hill: "#46503c", lane: "#9a9472", walls: ["#cbb99c", "#b89e7c", "#ad9e8e", "#d2c2a2"], roofs: ["#ad5b40", "#995238", "#bb6c49"], tree: "#2a3f2e" },
+  snow:    { ground: "#7884a3", lane: "#5c6889", walls: ["#7d5c49", "#8e6c52", "#6e5646", "#93735b"], roofs: ["#e9eef6"], tree: "#2c4848", snow: "#eef2f8" },
+  river:   { ground: "#33493d", lane: "#9a977c", walls: ["#d4c5a2", "#bba78c", "#cab4a8", "#b6b49a"], roofs: ["#5c6d52", "#7d5142", "#57546d"], tree: "#2a4634", water: "#27466c", water2: "#36598a", bridge: "#7d6650" },
+};
+const OWL = [
+  "k.......k",
+  "kk.....kk",
+  "kbbbbbbbk",
+  "bwwwbwwwb",
+  "bwYwbwYwb",
+  "bwwwowwwb",
+  "bbBbobBbb",
+  ".bBbBbBb.",
+  "..bbbbb..",
+  "...y.y...",
+];
+const OWL_BLINK = OWL.map((r, i) => i === 4 ? "bwwwbwwwb" : r);
+const OWL_COL = { k: "#3b2c26", b: "#8d6c50", B: "#6b513e", w: "#dccaa8", Y: "#2a1d18", o: "#e0a54a", y: "#e0a54a" };
+
+function hex(c) { return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; }
+function mix(a, b, k) { const A = hex(a), B = hex(b); return "rgb(" + A.map((v, i) => Math.round(v + (B[i] - v) * k)).join(",") + ")"; }
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const ease = k => k * k * (3 - 2 * k);
+
+// ---------- dom ----------
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const endBox = document.getElementById("end");
+const nextBtn = document.getElementById("next");
+const lvlLabel = document.getElementById("lvl");
+const rulesText = document.getElementById("rules");
+const tools = document.getElementById("tools");
+const rulesBtn = document.getElementById("rulesBtn");
+const undoBtn = document.getElementById("undo");
+const restartBtn = document.getElementById("restart");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+// ---------- storage ----------
+const store = {
+  get(k) { try { return localStorage.getItem("lights." + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem("lights." + k, v); } catch (e) {} },
+};
+const saved = {
+  get() { return parseInt(store.get("level"), 10) || 1; },
+  set(n) { store.set("level", String(n)); },
+};
+
+// ---------- level state ----------
+let level = Math.min(TOTAL, Math.max(1, saved.get()));
+let L, n, lit, taps, state, wonAt, owlAt, dirty = true;
+let vis, anims, ripples, drawList, stars, flakes, owlHouse;
+
+function newLevel(lv) {
+  level = lv;
+  lvlLabel.textContent = lv + " / " + TOTAL;
+  L = generate(lv); n = L.pts.length;
+  lit = L.start; taps = [];
+  try {
+    const b = JSON.parse(store.get("board"));
+    if (b && b.lv === lv && Array.isArray(b.u) && b.u.every(i => Number.isInteger(i) && i >= 0 && i < n)) {
+      taps = b.u; for (const i of taps) lit ^= L.rows[i];
+    }
+  } catch (e) {}
+  if (!lit) { lit = L.start; taps = []; }
+  state = "play"; wonAt = 0;
+  vis = Array.from({ length: n }, (_, i) => (lit >>> i) & 1);
+  anims = []; ripples = [];
+  // what to draw, back to front
+  drawList = L.pts.map((p, i) => ({ y: p.y, house: i })).concat(L.deco.map(d => ({ y: d.y, deco: d }))).sort((a, b) => a.y - b.y);
+  seed = seedFor(lv) ^ 0x2545f491;
+  stars = Array.from({ length: 60 }, () => ({ x: rnd(), y: rnd(), r: 0.6 + rnd() * 0.9, ph: rnd() * 6.3, dusk: rnd() < 0.3 }));
+  flakes = Array.from({ length: 50 }, () => ({ x: rnd(), y: rnd(), s: 0.6 + rnd() * 0.8, ph: rnd() * 6.3 }));
+  owlHouse = 0; for (let i = 1; i < n; i++) if (L.pts[i].y < L.pts[owlHouse].y) owlHouse = i;   // the highest roof
+  endBox.classList.add("hidden"); tools.classList.remove("gone");
+  rulesText.classList.toggle("hidden", lv !== 1);
+  layout();
+}
+function save() { store.set("board", JSON.stringify({ lv: level, u: taps })); }
+
+// ---------- moves ----------
+function lightFrom(i, now) { // light value of house i at this moment
+  let v = vis[i];
+  for (const a of anims) if (a.i === i && now >= a.t0) v = a.to * clamp((now - a.t0) / a.dur) + a.from * (1 - clamp((now - a.t0) / a.dur));
+  return v;
+}
+function switchHouses(i, now) {  // the light runs along the lanes to the neighbours
+  const slow = !calm.matches;
+  for (let j = 0; j < n; j++) {
+    if (!((L.rows[i] >>> j) & 1)) continue;
+    const from = lightFrom(j, now), to = (lit >>> j) & 1, delay = j === i || !slow ? 0 : 230;
+    anims = anims.filter(a => a.i !== j); vis[j] = from;
+    if (slow) anims.push({ i: j, from, to, t0: now + delay, dur: 260 }); else vis[j] = to;
+  }
+  if (slow) ripples.push({ i, t0: now, on: (lit >>> i) & 1 });
+  dirty = true;
+}
+function tap(i) {
+  if (state !== "play") return;
+  lit ^= L.rows[i]; taps.push(i); if (taps.length > 500) taps.shift();
+  switchHouses(i, performance.now());
+  save();
+  if (!lit) win();
+}
+function undo() {
+  if (state !== "play" || !taps.length) return;
+  const i = taps.pop(); lit ^= L.rows[i];
+  switchHouses(i, performance.now()); save();
+}
+function restart() {
+  if (state !== "play" || !taps.length) return;
+  lit = L.start; taps = []; save();
+  const now = performance.now();
+  for (let j = 0; j < n; j++) {
+    const from = lightFrom(j, now), to = (lit >>> j) & 1;
+    anims = anims.filter(a => a.i !== j); vis[j] = from;
+    if (calm.matches) vis[j] = to; else if (from !== to) anims.push({ i: j, from, to, t0: now, dur: 400 });
+  }
+  dirty = true;
+}
+function win() {
+  state = "won"; wonAt = performance.now() + (calm.matches ? 0 : 600);
+  saved.set(level % TOTAL + 1);  // progress is kept the moment the village is asleep
+  store.set("board", "");
+  tools.classList.add("gone");
+  setTimeout(() => {
+    if (state !== "won") return;
+    endBox.classList.remove("hidden"); nextBtn.focus({ preventScroll: true });
+  }, calm.matches ? 400 : 3800);
+}
+
+// ---------- layout ----------
+let W, H, dpr, sc, ox, oy;
+function layout() {
+  W = innerWidth; H = innerHeight; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+  const top = 40, bottom = rulesText.classList.contains("hidden") ? 80 : 80 + rulesText.offsetHeight + 4;
+  sc = Math.min((W - 12) / BOX_W, (H - top - bottom) / (BOX_H - 6));
+  ox = (W - BOX_W * sc) / 2;
+  oy = top + Math.max(0, (H - top - bottom - (BOX_H - 6) * sc) * 0.5) - 2 * sc;
+  dirty = true;
+}
+const X = x => ox + x * sc, Y = y => oy + y * sc;
+
+// ---------- drawing ----------
+function houseSize() { return Math.min(13, L.dmin * 0.6) * sc; }
+function houseAnchor(i) { const p = L.pts[i], s = houseSize(); return { x: X(p.x), y: Y(p.y) + s * 0.36, s }; }  // middle of the house's foot
+
+function drawHouse(i, now, night) {
+  const P = PAL[L.theme], lk = L.looks[i], { x: cx, y: by, s } = houseAnchor(i);
+  const w = s * lk.wf, bh = s * 0.62, y0 = by - bh, v = lightFrom(i, now);
+  const wall = P.walls[Math.floor(lk.wall * P.walls.length)], roof = P.roofs[Math.floor(lk.roof * P.roofs.length)];
+  if (lk.chim) { ctx.fillStyle = mix(roof, "#000000", 0.25); ctx.fillRect(cx + w * 0.2 * lk.door, y0 - s * 0.42, s * 0.11, s * 0.3); }
+  ctx.fillStyle = mix(wall, "#141833", 0.12 + 0.18 * night);
+  ctx.fillRect(cx - w / 2, y0, w, bh);
+  ctx.fillStyle = mix(roof, "#141833", 0.1 + 0.15 * night);
+  ctx.beginPath(); ctx.moveTo(cx - w * 0.62, y0 + s * 0.04); ctx.lineTo(cx + w * 0.62, y0 + s * 0.04); ctx.lineTo(cx, y0 - s * 0.48); ctx.closePath(); ctx.fill();
+  if (L.theme === "snow") {      // the snow lies thick at the eaves
+    ctx.fillStyle = PAL.snow.snow; ctx.fillRect(cx - w * 0.64, y0 - s * 0.01, w * 1.28, s * 0.07);
+  } else if (night > 0) {        // moonlight on the roof's edge
+    ctx.strokeStyle = "rgba(220,226,255," + (0.35 * night).toFixed(3) + ")"; ctx.lineWidth = Math.max(1, s * 0.04);
+    ctx.beginPath(); ctx.moveTo(cx - w * 0.62, y0 + s * 0.04); ctx.lineTo(cx, y0 - s * 0.48); ctx.stroke();
+  }
+  // door
+  const dx = lk.win === 2 ? cx : cx + lk.door * w * 0.22;
+  ctx.fillStyle = mix(L.theme === "snow" ? wall : roof, "#10132a", 0.45);
+  ctx.fillRect(dx - s * 0.085, by - s * 0.3, s * 0.17, s * 0.3);
+  // windows
+  const ws = s * 0.21, wy = y0 + bh * 0.18;
+  const xs = lk.win === 2 ? [cx - w * 0.3, cx + w * 0.3] : [cx - lk.door * w * 0.2];
+  for (const wx of xs) {
+    ctx.fillStyle = v > 0 ? mix(DARK_WIN, LIT, v) : DARK_WIN;
+    ctx.fillRect(wx - ws / 2, wy, ws, ws);
+    if (v > 0.02) { ctx.fillStyle = "rgba(255,239,184," + (0.85 * v).toFixed(3) + ")"; ctx.fillRect(wx - ws / 2 + ws * 0.15, wy + ws * 0.15, ws * 0.3, ws * 0.3); }
+    ctx.fillStyle = mix(wall, "#000000", 0.45);
+    ctx.fillRect(wx - Math.max(0.5, ws * 0.05), wy, Math.max(1, ws * 0.1), ws);
+  }
+}
+function drawGlow(i, now) {       // warm light spilling around a lit house
+  const v = lightFrom(i, now); if (v <= 0.01) return;
+  const { x, y, s } = houseAnchor(i), cy = y - s * 0.4, r = s * 1.15;
+  const g = ctx.createRadialGradient(x, cy, s * 0.1, x, cy, r);
+  g.addColorStop(0, "rgba(255,206,120," + (0.38 * v).toFixed(3) + ")"); g.addColorStop(1, "rgba(255,206,120,0)");
+  ctx.fillStyle = g; ctx.fillRect(x - r, cy - r, r * 2, r * 2);
+}
+function drawTree(d, night) {
+  const P = PAL[L.theme], s = houseSize() * d.s, x = X(d.x), y = Y(d.y) + s * 0.36;
+  const col = mix(P.tree, "#0d1126", 0.2 * night);
+  if (d.kind === "pine") {
+    ctx.fillStyle = "#3b3030"; ctx.fillRect(x - s * 0.05, y - s * 0.2, s * 0.1, s * 0.2);
+    for (let k = 0; k < 3; k++) {
+      const top = y - s * (0.55 + k * 0.32), bw = s * (0.42 - k * 0.1);
+      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x - bw, top + s * 0.4); ctx.lineTo(x + bw, top + s * 0.4); ctx.lineTo(x, top); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = PAL.snow.snow; ctx.beginPath(); ctx.moveTo(x - bw * 0.4, top + s * 0.16); ctx.lineTo(x + bw * 0.4, top + s * 0.16); ctx.lineTo(x, top); ctx.closePath(); ctx.fill();
+    }
+  } else if (d.kind === "cypress") {
+    ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y - s * 0.55, s * 0.17, s * 0.6, 0, 0, 7); ctx.fill();
+  } else if (d.kind === "round") {
+    ctx.fillStyle = "#3e3230"; ctx.fillRect(x - s * 0.05, y - s * 0.35, s * 0.1, s * 0.35);
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y - s * 0.55, s * 0.32, 0, 7); ctx.fill();
+  }
+}
+function drawBoat(d, now, night) {
+  const s = houseSize() * d.s, bob = calm.matches ? 0 : Math.sin(now / 1400 + d.ph) * s * 0.04;
+  const x = X(d.x), y = Y(d.y) + bob;
+  ctx.fillStyle = mix("#7a5543", "#0d1126", 0.2 * night);
+  ctx.beginPath(); ctx.moveTo(x - s * 0.6, y - s * 0.16); ctx.lineTo(x + s * 0.6, y - s * 0.16); ctx.lineTo(x + s * 0.42, y + s * 0.06); ctx.lineTo(x - s * 0.42, y + s * 0.06); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#3a2d29"; ctx.fillRect(x - s * 0.02, y - s * 0.9, s * 0.04, s * 0.75);
+  ctx.fillStyle = mix("#d9d2c2", "#0d1126", 0.25 * night);
+  ctx.beginPath(); ctx.moveTo(x + s * 0.03, y - s * 0.86); ctx.lineTo(x + s * 0.4, y - s * 0.22); ctx.lineTo(x + s * 0.03, y - s * 0.22); ctx.closePath(); ctx.fill();
+}
+function sprite(m, cx, by, px, alpha) {   // a pixel picture standing on (cx, by), px device pixels per pixel
+  const w = m[0].length * px, h = m.length * px, x0 = Math.round(cx * dpr - w / 2), y0 = Math.round(by * dpr - h);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = alpha;
+  for (let y = 0; y < m.length; y++) for (let x = 0; x < m[y].length; x++) {
+    const ch = m[y][x]; if (ch === ".") continue;
+    ctx.fillStyle = OWL_COL[ch]; ctx.fillRect(x0 + x * px, y0 + y * px, px, px);
+  }
+  ctx.globalAlpha = 1; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function draw(now) {
+  dirty = false;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const P = PAL[L.theme], t = state === "won" ? (now - wonAt) / 1000 : -1;
+  const night = calm.matches && t >= 0 ? 1 : clamp(t / 2.5);
+  const hz = Y(HORIZON);
+  // sky
+  const sky = ctx.createLinearGradient(0, 0, 0, hz);
+  sky.addColorStop(0, mix(SKY.dusk[0], SKY.night[0], night));
+  sky.addColorStop(0.7, mix(SKY.dusk[1], SKY.night[1], night));
+  sky.addColorStop(1, mix(SKY.dusk[2], SKY.night[2], night));
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, hz + 2);
+  for (const st of stars) {
+    if (!st.dusk && night <= 0) continue;
+    const tw = calm.matches ? 1 : 0.75 + 0.25 * Math.sin(now / 1700 + st.ph);
+    ctx.fillStyle = "rgba(240,238,255," + ((st.dusk ? 0.35 + 0.5 * night : 0.85 * night) * tw).toFixed(3) + ")";
+    ctx.fillRect(st.x * W, 40 + st.y * Math.max(0, hz * 0.9 - 40), st.r, st.r);   // clear of the links at the top
+  }
+  // the moon rises from behind the hills
+  if (t >= 0) {
+    const k = calm.matches ? 1 : ease(clamp(t / 4.5)), mr = 5 * sc;
+    const mx = X(76 - 4 * k), my = hz + mr * 1.2 - k * (Math.min(hz - 20, 26 * sc));
+    const halo = ctx.createRadialGradient(mx, my, mr, mx, my, mr * 4);
+    halo.addColorStop(0, "rgba(230,232,255,0.25)"); halo.addColorStop(1, "rgba(230,232,255,0)");
+    ctx.fillStyle = halo; ctx.fillRect(mx - mr * 4, my - mr * 4, mr * 8, mr * 8);
+    ctx.fillStyle = "#f4f0dc"; ctx.beginPath(); ctx.arc(mx, my, mr, 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(200,196,178,0.5)";
+    ctx.beginPath(); ctx.arc(mx - mr * 0.3, my - mr * 0.2, mr * 0.22, 0, 7); ctx.arc(mx + mr * 0.35, my + mr * 0.3, mr * 0.15, 0, 7); ctx.fill();
+  }
+  // far hills along the horizon
+  ctx.fillStyle = mix(FAR[0], FAR[1], night);
+  ctx.beginPath(); ctx.moveTo(0, hz + 4 * sc);
+  for (let x = 0; x <= W; x += 6) {
+    const u = (x - ox) / sc;
+    ctx.lineTo(x, hz - sc * (3 + 2.5 * Math.sin(u * 0.07 + level) + 1.5 * Math.sin(u * 0.19 + level * 2.3)));
+  }
+  ctx.lineTo(W, hz + 4 * sc); ctx.closePath(); ctx.fill();
+  // ground
+  const dimG = c => mix(c, "#0d1126", 0.25 * night);
+  ctx.fillStyle = dimG(P.ground); ctx.fillRect(0, hz, W, H - hz);
+  if (L.theme === "hill") {
+    ctx.fillStyle = dimG(P.hill); ctx.beginPath();
+    ctx.moveTo(0, H); ctx.lineTo(0, Y(Math.min(140, 34 + 50 / 0.56)));
+    for (let u = -8; u <= 108; u += 2) { const y = 30 + Math.abs(u - 50) / 0.56 + (Math.abs(u - 50) < 10 ? -((10 - Math.abs(u - 50)) ** 2) * 0.05 : 0); ctx.lineTo(X(u), Y(Math.min(y, 140))); }
+    ctx.lineTo(W, Y(Math.min(140, 34 + 50 / 0.56))); ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+  }
+  if (L.sea) {
+    const sy = Y(L.sea);
+    ctx.fillStyle = dimG("#5e6466"); ctx.fillRect(0, sy - 1.2 * sc, W, 1.6 * sc);   // the quay's stone edge
+    ctx.fillStyle = dimG(P.sea); ctx.fillRect(0, sy + 0.4 * sc, W, H - sy);
+    ctx.fillStyle = dimG(P.sea2);
+    for (let k = 0; k < 18; k++) {
+      const u = (k * 37) % 100, y = L.sea + 4 + ((k * 13) % 22), dr = calm.matches ? 0 : Math.sin(now / 2400 + k) * 1.5;
+      ctx.fillRect(X(u + dr), Y(y), 6 * sc, Math.max(1, 0.5 * sc));
+    }
+    for (let i = 0; i < n; i++) {          // lit windows on the quay shimmer in the water
+      if (L.pts[i].y < 100) continue;
+      const v = lightFrom(i, now); if (v <= 0.02) continue;
+      ctx.fillStyle = "rgba(255,206,120," + (0.4 * v).toFixed(3) + ")";
+      for (let k = 0; k < 4; k++) {
+        const sh = calm.matches ? 0 : Math.sin(now / 900 + k * 1.7 + i) * 0.8;
+        ctx.fillRect(X(L.pts[i].x - 2 + sh + (k % 2)), Y(L.sea + 2.5 + k * 2.6), (3.5 - k * 0.5) * sc, Math.max(1, 0.55 * sc));
+      }
+    }
+  }
+  if (L.river) {
+    const r = L.river;
+    const yEnd = (H - oy) / sc + 4;         // the river runs on to the bottom of the screen
+    ctx.strokeStyle = dimG(P.water); ctx.lineWidth = r.half * 2 * sc; ctx.lineCap = "butt";
+    ctx.beginPath(); for (let y = HORIZON; y <= yEnd; y += 2) { const x = X(riverX(r, y)), yy = Y(y); y === HORIZON ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy); } ctx.stroke();
+    ctx.strokeStyle = dimG(P.water2); ctx.lineWidth = Math.max(1, 0.5 * sc);
+    for (let k = 0; k < 10; k++) {
+      const y = HORIZON + 6 + k * 11 + (calm.matches ? 0 : (now / 600) % 11);
+      ctx.beginPath(); ctx.moveTo(X(riverX(r, y) - 1.5), Y(y)); ctx.lineTo(X(riverX(r, y) + 1.5), Y(y)); ctx.stroke();
+    }
+  }
+  if (L.centre) {                          // the square, with its fountain
+    const c = L.centre, R = L.R * 0.68 * sc, x = X(c.x), y = Y(c.y);
+    ctx.fillStyle = dimG(P.plaza);
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - R, y - R, R * 2, R * 2, R * 0.3) : ctx.rect(x - R, y - R, R * 2, R * 2); ctx.fill();
+    const f = Math.min(R * 0.4, 5 * sc);
+    ctx.fillStyle = dimG("#7d7c90"); ctx.beginPath(); ctx.ellipse(x, y, f, f * 0.6, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = dimG("#3e6688"); ctx.beginPath(); ctx.ellipse(x, y, f * 0.8, f * 0.45, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = dimG("#9aa8c4"); ctx.fillRect(x - f * 0.07, y - f * 0.7, f * 0.14, f * 0.7);
+  }
+  // lanes
+  ctx.lineCap = "round";
+  const lw = Math.max(2.5, L.dmin * 0.13 * sc);
+  for (const [a, b] of L.lanes) {
+    const A = L.pts[a], B = L.pts[b];
+    if (L.river && (A.x < riverX(L.river, A.y)) !== (B.x < riverX(L.river, B.y))) {   // a little wooden bridge
+      let lo = 0, hi = 1;
+      for (let k = 0; k < 20; k++) { const m = (lo + hi) / 2, p = { x: A.x + (B.x - A.x) * m, y: A.y + (B.y - A.y) * m }; ((p.x < riverX(L.river, p.y)) === (A.x < riverX(L.river, A.y))) ? lo = m : hi = m; }
+      const len = Math.hypot(B.x - A.x, B.y - A.y), half = Math.min(0.5, (L.river.half + 2) / len);
+      ctx.strokeStyle = dimG("#4d3d33"); ctx.lineWidth = lw * 2.1;
+      ctx.beginPath(); ctx.moveTo(X(A.x + (B.x - A.x) * (lo - half)), Y(A.y + (B.y - A.y) * (lo - half))); ctx.lineTo(X(A.x + (B.x - A.x) * (lo + half)), Y(A.y + (B.y - A.y) * (lo + half))); ctx.stroke();
+      ctx.strokeStyle = dimG(P.bridge); ctx.lineWidth = lw * 1.5; ctx.stroke();
+    }
+    ctx.strokeStyle = dimG(P.lane); ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.moveTo(X(A.x), Y(A.y)); ctx.lineTo(X(B.x), Y(B.y)); ctx.stroke();
+  }
+  // the light running along the lanes after a tap
+  ripples = ripples.filter(r => now - r.t0 < 420);
+  for (const rp of ripples) {
+    const k = clamp((now - rp.t0) / 380), A = L.pts[rp.i];
+    ctx.fillStyle = "rgba(255,220,150," + (0.9 * (1 - k * 0.6)).toFixed(3) + ")";
+    for (let j = 0; j < n; j++) {
+      if (j === rp.i || !((L.rows[rp.i] >>> j) & 1)) continue;
+      const B = L.pts[j];
+      ctx.beginPath(); ctx.arc(X(A.x + (B.x - A.x) * k), Y(A.y + (B.y - A.y) * k), lw * 0.9, 0, 7); ctx.fill();
+    }
+  }
+  for (let i = 0; i < n; i++) drawGlow(i, now);
+  // houses and trees, back to front
+  for (const d of drawList) {
+    if (d.house !== undefined) drawHouse(d.house, now, night);
+    else if (d.deco.kind === "boat") drawBoat(d.deco, now, night);
+    else drawTree(d.deco, night);
+  }
+  // falling snow
+  if (L.theme === "snow" && !calm.matches) {
+    ctx.fillStyle = "rgba(240,244,252,0.7)";
+    for (const f of flakes) {
+      const y = ((f.y + now / 26000 * f.s) % 1) * H, x = f.x * W + Math.sin(now / 3000 + f.ph) * 8;
+      ctx.fillRect(x, y, 1.6 * f.s + 0.6, 1.6 * f.s + 0.6);
+    }
+  }
+  // an owl lands on the highest roof
+  if (t >= 0) {
+    const k = calm.matches ? 1 : clamp((t - 2.6) / 0.9);
+    if (k > 0) {
+      const { x, y, s } = houseAnchor(owlHouse), top = y - s * 0.62 - s * 0.48;
+      const px = Math.max(1, Math.round(s * dpr * 0.6 / 10)), blink = !calm.matches && (now / 1000) % 5.3 < 0.18;
+      sprite(blink ? OWL_BLINK : OWL, x, top + px / dpr * 1.5, px, k);
+    }
+  }
+}
+
+// ---------- input: a tap on (or near) a house ----------
+function houseAt(x, y) {
+  let best = -1, bd = Infinity;
+  for (let i = 0; i < n; i++) {
+    const { x: hx, y: hy, s } = houseAnchor(i), d = Math.hypot(x - hx, y - (hy - s * 0.4));
+    if (d < bd) { bd = d; best = i; }
+  }
+  return bd < Math.max(26, L.dmin * 0.62 * sc) ? best : -1;
+}
+let press = null;
+cv.addEventListener("pointerdown", e => {
+  if (state !== "play") return;
+  const i = houseAt(e.clientX, e.clientY); if (i < 0) return;
+  press = { id: e.pointerId, i, x: e.clientX, y: e.clientY };
+});
+cv.addEventListener("pointerup", e => {
+  if (!press || e.pointerId !== press.id) return;
+  const p = press; press = null;
+  if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 24) tap(p.i);
+});
+cv.addEventListener("pointercancel", () => { press = null; });
+undoBtn.addEventListener("click", undo);
+restartBtn.addEventListener("click", restart);
+rulesBtn.addEventListener("click", () => { rulesText.classList.toggle("hidden"); layout(); });
+nextBtn.addEventListener("click", () => newLevel(level % TOTAL + 1));
+addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "z") { e.preventDefault(); undo(); } });
+
+// ---------- loop: about 30 frames a second ----------
+let last = 0;
+function frame(t) {
+  if (t - last >= 32) {
+    last = t;
+    if (anims.length) {            // settle finished switches
+      anims = anims.filter(a => { if (t >= a.t0 + a.dur) { vis[a.i] = a.to; return false; } return true; });
+      dirty = true;
+    }
+    const moving = !calm.matches || state === "won" && t - wonAt < 5000;
+    if (dirty || moving || ripples.length) draw(t);
+  }
+  requestAnimationFrame(frame);
+}
+addEventListener("resize", layout);
+calm.addEventListener && calm.addEventListener("change", () => { dirty = true; });
+
+newLevel(level);
+requestAnimationFrame(t => { last = t; frame(t); });
+
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}
+</script>
+</body>
+</html>
