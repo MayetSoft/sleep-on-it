@@ -10,6 +10,7 @@
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="icon" href="../../icon-192.png">
 <link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
 <style>
   html, body { margin: 0; height: 100%; background: #1e2a36; overflow: hidden;
     touch-action: none; -webkit-user-select: none; user-select: none;
@@ -17,7 +18,7 @@
   canvas { position: fixed; inset: 0; display: block; touch-action: none; }
   button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
     color: #e6eef0; background: #253545; border: 1px solid #5b7689; border-radius: 6px;
-    width: 104px; padding: 14px 0; cursor: pointer; }
+    width: 112px; padding: 14px 0; cursor: pointer; }
   button:active { background: #1b2734; }
   button:focus-visible { outline: 2px solid #e6eef0; outline-offset: 3px; }
   #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px;
@@ -36,7 +37,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<a id="home" href="../../index.html">‹ all games</a>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
 <div id="lvl"></div>
 <button id="speed">1×</button>
 <div id="hint"></div>
@@ -86,6 +87,8 @@ const speedBtn = document.getElementById("speed");
 const lvlLabel = document.getElementById("lvl");
 const hintBox = document.getElementById("hint");
 const SPEEDS = [1, 2, 3, 5];
+const tr = (en, fr) => (window.sleepLang ? sleepLang.tr(en, fr) : en);
+document.title = tr("Mowing", "Tonte");
 let speedIdx = 0;
 const reduceMotion = (() => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } })();
 
@@ -311,8 +314,9 @@ function newLevel(n) {
   setHint();
 }
 function setHint() {
-  let s = LAWN.length + " squares of lawn<br>grass grows back after " + R + " steps";
-  if (level <= 3 && hist.length === 1 && !plan.length) s += "<br>drag a path from the mower";
+  let s = tr(LAWN.length + " squares of lawn", LAWN.length + " carrés de pelouse") + "<br>" +
+    tr("grass grows back after " + R + " steps", "l'herbe repousse au bout de " + R + " pas");
+  if (level <= 3 && hist.length === 1 && !plan.length) s += "<br>" + tr("drag a path from the mower", "tracez un chemin depuis la tondeuse");
   hintBox.innerHTML = s;
 }
 
@@ -361,7 +365,7 @@ function arrived() {         // the whole lawn is cut when no cell has grown bac
 function update(dt) {
   if (state !== "play") {
     if (endBox.classList.contains("hidden") && (endTimer += dt) > 0.8) {
-      nextBtn.textContent = "next";
+      nextBtn.textContent = tr("next", "suivant");
       endBox.classList.remove("hidden");
     }
     return;
