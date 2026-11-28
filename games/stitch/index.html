@@ -1,0 +1,1303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#221b1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Cross-stitch</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #221b1e; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
+    color: #efe2d0; background: #33282a; border: 1px solid #8a7060; border-radius: 6px;
+    min-width: 112px; height: 46px; padding: 0 16px; cursor: pointer; }
+  button:active { background: #2a2022; }
+  button:focus-visible, #home:focus-visible { outline: 2px solid #efe2d0; outline-offset: 3px; }
+  #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #bba797; text-decoration: none;
+    line-height: 28px; }
+  #lvl { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 12px; line-height: 28px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #bba797; }
+  #rulesBtn { position: fixed; top: calc(1px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    min-width: 0; height: 42px; padding: 0 10px; background: none; border-color: transparent;
+    font-size: 13px; color: #bba797; letter-spacing: .06em; }
+  #hint { position: fixed; margin: 0; left: 50%; transform: translateX(-50%); width: min(92vw, 420px);
+    text-align: center; font: 13px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: #d2c2b0; }
+  #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+<button id="rulesBtn"><span class="en">rules</span><span class="fr">règles</span></button>
+<div id="lvl"></div>
+<p id="hint" class="hidden"></p>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
+<script>
+"use strict";
+// ---------- core ----------
+// seeded random
+let seed = 0;
+function rnd() { // mulberry32
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+const pick = a => a[Math.floor(rnd() * a.length)];
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function seedFor(n) {            // a fixed scramble of a number
+  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+
+// stranded cotton: one letter per colour
+const THREAD = {
+  r: "#c8323c", R: "#8e1f34", p: "#ec8aa2", P: "#c95478", o: "#e07a2e", y: "#f0c232", Y: "#c99a2e",
+  g: "#5c9a3c", G: "#2f6b3a", l: "#9cc85a", b: "#3d6fb8", B: "#27375f", s: "#86b8de", t: "#2c9a8e",
+  v: "#7b55a8", L: "#b79ad8", w: "#fbf7ee", k: "#3a2a26", n: "#8a5632", N: "#c89a6a", e: "#8b8b96",
+};
+
+// a pattern: w x h cells, each -1 (bare linen) or the index of a thread in pat.threads
+function fromRows(name, rows) {
+  const h = rows.length, w = rows[0].length, threads = [], cell = new Int8Array(w * h).fill(-1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const ch = rows[y][x]; if (ch === ".") continue;
+    let k = threads.indexOf(ch); if (k < 0) { k = threads.length; threads.push(ch); }
+    cell[y * w + x] = k;
+  }
+  return { name, w, h, cell, threads };
+}
+function mirrored(p) {
+  const cell = new Int8Array(p.w * p.h);
+  for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) cell[y * p.w + x] = p.cell[y * p.w + p.w - 1 - x];
+  return { ...p, cell };
+}
+function symmetry(p) {           // [left-right, top-bottom]
+  const { w, h, cell } = p; let lr = true, ud = true;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (cell[y * w + x] !== cell[y * w + w - 1 - x]) lr = false;
+    if (cell[y * w + x] !== cell[(h - 1 - y) * w + x]) ud = false;
+  }
+  return [lr, ud];
+}
+const stitchCount = p => p.cell.reduce((s, v) => s + (v >= 0), 0);
+
+const PICS = [
+["heart", `
+.RRR...RRR.
+RrrrR.RrrrR
+RrrrrRrrrrR
+RrrrrrrrrrR
+RrrrrrrrrrR
+.RrrrrrrrR.
+..RrrrrrR..
+...RrrrR...
+....RrR....
+.....R.....`],
+["tulip", `
+..r..r..r..
+..rr.r.rr..
+..rrrrrrr..
+..rrrprrr..
+..rrrprrr..
+...rrrrr...
+....rrr....
+.....g.....
+.l...g...l.
+.ll..g..ll.
+.lll.g.lll.
+..lllglll..
+...llgll...
+.....g.....`],
+["strawberry", `
+.....G.....
+...gGgGg...
+..gggGggg..
+.rrrgggrrr.
+rryrrrrryrr
+rrrrryrrrrr
+ryrrrrrryrr
+.rrryrrrrr.
+.rrrrrryrr.
+..ryrrrrr..
+...rrryr...
+....rrr....
+.....r.....`],
+["mushroom", `
+....rrrr....
+..rrwrrrrr..
+.rrrrrrwwrr.
+.rwwrrrwwrr.
+rrwwrrrrrrrr
+rrrrrwrrrwwr
+.rrrrrrrrrr.
+....wwww....
+....wwww....
+...wwwwww...
+..gglgglgg..`],
+["teacup", `
+..e...e...e...
+...e...e...e..
+..e...e...e...
+..............
+.bbbbbbbbbbb..
+.bwwwwwwwwwbbb
+.bwwbwwwbwwb.b
+.bwbbbwbbbwb.b
+.bwwbwwwbwwbbb
+..bwwwwwwwb...
+...bbbbbbb....
+sssssssssssss.
+.sssssssssss..`],
+["house", `
+......RR..nn..
+.....RRRR.nn..
+....RRRRRRnn..
+...RRRRRRRR...
+..RRRRRRRRRR..
+.RRRRRRRRRRRR.
+RRRRRRRRRRRRRR
+..wwwwwwwwww..
+..wsswwwwssw..
+..wsswwwwssw..
+..wwwwnnwwww..
+..wwwwnnwwww..
+..wwwwnnwwww..
+gggggggggggggg`],
+["robin", `
+....nnnn......
+...nnnnnn.....
+..nknnnnnn....
+.yyrrrnnnnn...
+..rrrrrnnnnn..
+..rrrrrrnnnnn.
+..rrrrrrnnnnnn
+...rrrrwnnnnnn
+...wwwwwwnnn.n
+....wwwwww....
+.....k..k.....
+..nnnnnnnnnnnn`],
+["daisy", `
+....www....
+....www....
+.ww.www.ww.
+.wwwyyywww.
+..wyyyyyw..
+wwwyyYyywww
+..wyyyyyw..
+.wwwyyywww.
+.ww.www.ww.
+....www....
+....www....`],
+["cherries", `
+......nGGg..
+.....n.nGgg.
+....n...n...
+...n....n...
+..n......n..
+.rrr....rrr.
+rrwrr..rrwrr
+rrrrr..rrrrr
+rrrrr..rrrrr
+.rrr....rrr.`],
+["apple", `
+.....n.....
+.....nGGG..
+.....nGG...
+..rrrnrrr..
+.rrrrrrrrr.
+rrwrrrrrrrr
+rwrrrrrrrrr
+rrrrrrrrrrr
+rrrrrrrrrrR
+.rrrrrrrrR.
+..rrRrRRR..`],
+["fir", `
+.....y.....
+....yyy....
+.....G.....
+....GGG....
+...GGGGG...
+....GrG....
+...GGGGG...
+..GGGGGGG..
+...rGGGr...
+..GGGGGGG..
+.GGGGGGGGG.
+GGrGGGGGrGG
+....nnn....
+....nnn....`],
+["moon", `
+....yyyy.....
+..yyyy.......
+.yyyy.....w..
+.yyy.....www.
+yyyy......w..
+yyyy.........
+yyyy....w....
+yyyyy........
+.yyyyy.......
+.yyyyyyy..w..
+..yyyyyyyyy..
+....yyyyy....`],
+["cat", `
+..k.....k.....
+..kk...kk.....
+..kkkkkkk.....
+..kykkkyk.....
+..kkkpkkk.....
+...kkkkk......
+...kkkkk......
+..kkkkkkk.....
+.kkkkkkkkk....
+.kkkkkkkkk..k.
+.kkkkkkkkk..k.
+.kkkkkkkkk.kk.
+..kkkkkkkkkk..
+..ww.ww.......`],
+["owl", `
+.n........n.
+.nn......nn.
+.nnnnnnnnnn.
+nnwwwnnwwwnn
+nwwkwnnwkwwn
+nnwwwnnwwwnn
+nnnnnyynnnnn
+nnnwnwwnwnnn
+nnwnwnnwnwnn
+nnnwnwwnwnnn
+.nnwnnnnwnn.
+..nnnnnnnn..
+..yy....yy..
+kkkkkkkkkkkk`],
+["butterfly", `
+.vvv.k...k.vvv.
+vLLLv.k.k.vLLLv
+vLyLLv.k.vLLyLv
+vLLLLLvkvLLLLLv
+.vLLLLvkvLLLLv.
+..vvvvvkvvvvv..
+..vppvvkvvppv..
+.vpppvvkvvpppv.
+.vpypv.k.vpypv.
+..vvv..k..vvv..`],
+["teapot", `
+.......bb.......
+.....bbbbbb.....
+...bbbbbbbbbb...
+b.bwwwwwwwwwwbbb
+bbbwwpwwwwpwwb.b
+.bbwpppwwpppwb.b
+..bwwpwwwwpwwb.b
+..bwwwwwwwwwwbbb
+..bwwwwwwwwwwb..
+...bwwwwwwwwb...
+....bbbbbbbb....`],
+["mug", `
+...e..e......
+....e..e.....
+...e..e......
+.............
+.ttttttttt...
+.ttrrtrrtttt.
+.ttrrrrrtt.t.
+.tttrrrttt.t.
+.ttttrtttt.t.
+.ttttttttttt.
+.ttttttttt...
+..ttttttt....`],
+["sunflower", `
+.....y.y.y.....
+...y.yyyyy.y...
+....yyyyyyy....
+.yyyynnnnnyyyy.
+..yynknknknyy..
+.yyynknknknyyy.
+..yynknknknyy..
+.yyynknknknyyy.
+..yyynnnnnyyy..
+....yyyyyyy....
+...y.yyyyy.y...
+.....y.y.y.....
+.......G.......
+...GG..G..GG...
+....GGGGGGG....
+.......G.......`],
+["sailboat", `
+.......k......
+.......kr.....
+......wkrr....
+.....wwkrrr...
+....wwwkrrrr..
+...wwwwkrrrrr.
+..wwwwwkrrrrr.
+.wwwwwwk......
+.......k......
+nnnnnnnnnnnnnn
+.nnnnnnnnnnnn.
+..nnnnnnnnnn..
+sbssbsssbssbss
+bbbbbbbbbbbbbb`],
+["fish", `
+....ooooo......
+..ooooyoooo....
+.owooyooyooo.oo
+okooyooyoooooo.
+ooooyooyooooooo
+.oooyooyoooo.oo
+..ooooyoooo....
+....ooooo......`],
+["acorn", `
+....nn....
+....n.....
+..nnnnnn..
+.nNnNnNnn.
+nnNnNnNnNn
+.nnnnnnnn.
+.YYYYYYYY.
+.YwYYYYYY.
+.YwYYYYYY.
+..YYYYYY..
+...YYYY...
+....YY....`],
+["cactus", `
+.....pp.....
+.....gg.....
+....gggg....
+.gg.gggg....
+.gg.gggg.gg.
+.gg.gggg.gg.
+.ggggggg.gg.
+..gggggggg..
+....gggg....
+....gggg....
+oooooooooooo
+.oooooooooo.
+.oooooooooo.
+..oooooooo..`],
+["candle", `
+....y....
+...yoy...
+...yoy...
+....k....
+..rrrrr..
+..rwrrr..
+..rwrrr..
+..rrrrr..
+..rwrrr..
+..rrrrr..
+..rrrrr..
+.YYYYYYY.
+YYYYYYYYY`],
+["lighthouse", `
+.....kk.....
+....kyyk....
+..y.kyyk.y..
+....kkkk....
+...rrrrrr...
+....wwww....
+....wwww....
+....rrrr....
+....rrrr....
+...wwwwww...
+...wwwwww...
+...rrrrrr...
+...rrrrrr...
+..wwwwwwww..
+..wwwnnwww..
+..rrrnnrrr..
+sbssbsssbssb
+bbbbbbbbbbbb`],
+["bee", `
+.....ss.ss...
+....sssssss..
+....ssssss...
+..kkyykkyy...
+.kkkyykkyyk..
+kwkkyykkyykk.
+kkkkyykkyykkk
+.kkkyykkyyk..
+..kkyykkyy...`],
+["rabbit", `
+..ee........
+.ewpe.......
+.ewpe.......
+..ewpe......
+..eeeee.....
+.eekeeee....
+.eeeeeee....
+peeeeeee....
+..eeeeeeee..
+..eeeeeeeee.
+.eeeeeeeeeew
+.eeeeeeeeeww
+..eeeeeeeee.
+.eee..eee...`],
+["snail", `
+..........k..k.
+...nnnnn...k.k.
+..nooooon..eee.
+.noonnnoon.eke.
+.nonooonon.eee.
+.nonnoonon.ee..
+.nooonnoon.ee..
+..noooooon.ee..
+...nnnnnneee...
+.eeeeeeeeeee...`],
+["leaf", `
+.....g.....
+....ggg....
+...ggGgg...
+..gggGggg..
+.gGggGggGg.
+.ggGgGgGgg.
+gggggGggggg
+.gGggGggGg.
+.ggGgGgGgg.
+..gggGggg..
+...ggGgg...
+....gGg....
+.....n.....
+.....n.....`],
+["pear", `
+.....n.....
+.....nGG...
+....lll....
+...lllll...
+...lllll...
+...llllll..
+..lllllll..
+.lllllllll.
+.lwllllllll
+lwlllllllll
+llllllllllg
+.llllllllg.
+..lllllgg..`],
+["cupcake", `
+......r.....
+.....rr.....
+...ppppp....
+..ppwpppp...
+.pppppppwp..
+.ppwpppppp..
+pppppppppppp
+.bsbsbsbsbs.
+.bsbsbsbsbs.
+..bsbsbsbs..
+..bsbsbsbs..`],
+["balloon", `
+...yyrrryy...
+..ryyrrryyr..
+.rryyrrryyrr.
+.rryyrrryyrr.
+yrryyrrryyrry
+yrryyrrryyrry
+yrryyrrryyrry
+yrryyrrryyrry
+.rryyrrryyrr.
+.rryyrrryyrr.
+..ryyrrryyr..
+...yyrrryy...
+....yrrry....
+....k...k....
+....k...k....
+....nnnnn....
+....nnnnn....`],
+["umbrella", `
+......k......
+....sbbbs....
+..bssbbbssb..
+.bbssbbbssbb.
+.bbssbbbssbb.
+sbbssbbbssbbs
+sbbssbbbssbbs
+......k......
+......k......
+......k......
+......k......
+......k..k...
+.......kk....`],
+["hedgehog", `
+.......k.k.k....
+.....k.nkn.nk.k.
+....knnnnnnnnnk.
+...NNnnknnnnknnk
+..NNNNnnnnnnnnn.
+.NkNNNNnnnknnnnk
+kNNNNNNnnnnnnnn.
+.NNNNNNNnnnnnnk.
+..NNNNNNNNNNNN..
+...kk.....kk....`],
+["duckling", `
+....yyy.......
+...yyyyy......
+..yykyyy......
+ooyyyyyy......
+.ooyyyyy......
+...yyyy......y
+..yyyyyyyyyyyy
+.yyyyyyyyyyyy.
+.yyyYYYYyyyyy.
+..yyyyyyyyyy..
+...yyyyyyyy...
+bsbbsbbbsbbsbb`],
+["folkheart", `
+..RRR.....RRR..
+.R...R...R...R.
+R.....R.R.....R
+R......R......R
+R..p...r...p..R
+R.ppp.rrr.ppp.R
+.R.p..rrr..p.R.
+..R.g..g..g.R..
+...R.g.g.g.R...
+....R.ggg.R....
+.....R.g.R.....
+......R.R......
+.......R.......`],
+];
+
+
+
+// folk rosettes: motifs with the symmetry of a square, built from rings, arms and petals
+const ROSE_PALETTES = ["RG", "Bs", "rGy", "vLg", "ty", "Br", "PpG", "noy", "rBy", "Glr", "kr", "byw", "tBp", "RYG", "vyl", "Gor"];
+function rosette(sd, c) {
+  for (let tries = 0; ; tries++) {
+    seed = sd + tries * 7919;
+    const pal = ROSE_PALETTES[ri(0, ROSE_PALETTES.length - 1)].split(""), nc = pal.length;
+    const prims = [], col = () => ri(0, nc - 1);
+    const add = (f, k) => prims.push([f, k]);
+    // a centre
+    const r0 = ri(0, 2);
+    add((a, b) => a + b <= r0, 0);
+    if (rnd() < 0.5) { const e = ri(0, r0 ? r0 - 1 : 0); if (r0 > 0) add((a, b) => a + b <= e, rnd() < 0.5 ? -1 : col()); }
+    const parts = ri(3, 6);
+    for (let k = 0; k < parts; k++) {
+      const kind = ri(0, 7), cc = k === 0 ? 0 : col();
+      if (kind === 0) { const r = ri(2, c), dash = rnd() < 0.4; add((a, b) => a + b === r && (!dash || a % 2 === 0), cc); }
+      else if (kind === 1) { const r = ri(2, c), reach = ri(0, r); add((a, b) => a === r && b <= reach, cc); }
+      else if (kind === 2) { const r1 = ri(1, c - 2), r2 = ri(r1 + 1, c), wide = rnd() < 0.4; add((a, b) => a >= r1 && a <= r2 && (b === 0 || (wide && b === 1 && a < r2)), cc); }
+      else if (kind === 3) { const r1 = ri(1, c - 2), r2 = ri(r1 + 1, c); add((a, b) => a === b && a >= r1 && a <= r2, cc); }
+      else if (kind === 4) { const d = ri(2, c - 1), r = ri(1, Math.min(2, c - d)); add((a, b) => Math.abs(a - d) + b <= r, cc); }
+      else if (kind === 5) { const d = ri(2, c - 1), r = ri(1, 2); add((a, b) => Math.abs(a - d) + Math.abs(b - d) <= r, cc); }
+      else if (kind === 6) { const off = ri(1, c - 1), r1 = ri(off, c); add((a, b) => a - b === off && a >= r1, cc); }
+      else { const r = ri(2, c - 1); add((a, b) => a + b <= r && (a + b) % 2 === 0, cc); }
+    }
+    if (rnd() < 0.5) { const r = ri(1, c - 2); add((a, b) => a + b === r, -1); }   // a gap of bare linen
+    const n = 2 * c + 1, cell = new Int8Array(n * n).fill(-1);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const dx = Math.abs(x - c), dy = Math.abs(y - c), a = Math.max(dx, dy), b = Math.min(dx, dy);
+      for (const [f, k] of prims) if (f(a, b)) cell[y * n + x] = k;
+    }
+    const p = tidy({ name: "rosette", w: n, h: n, cell, threads: pal });
+    const used = p.threads.length, cnt = stitchCount(p);
+    let edge = false;
+    for (let i = 0; i < n; i++) if (p.cell[i] >= 0 || p.cell[(n - 1) * n + i] >= 0 || p.cell[i * n] >= 0) edge = true;
+    let reach = 0;
+    for (let i = 0; i < n * n; i++) if (p.cell[i] >= 0) reach = Math.max(reach, Math.abs(i % n - c), Math.abs(((i / n) | 0) - c));
+    if (tries < 200 && (used < 2 || cnt < n * n * 0.24 || cnt > n * n * 0.6 || reach < c - 1 || (edge && rnd() < 0.5))) continue;
+    return p;
+  }
+}
+// drops unused threads and keeps the rest in order
+function tidy(p) {
+  const map = new Int8Array(p.threads.length).fill(-1), threads = [];
+  const cnt = new Array(p.threads.length).fill(0);
+  for (const v of p.cell) if (v >= 0) cnt[v]++;
+  p.threads.forEach((t, k) => { if (cnt[k] > 0) { map[k] = threads.length; threads.push(t); } });
+  return { ...p, threads, cell: p.cell.map(v => v < 0 ? -1 : map[v]) };
+}
+
+// borders: a band of small repeated motifs between two lines
+const BORDER_PALETTES = ["RG", "Br", "rG", "tP", "vg", "Bs", "Ry", "Gr", "ny", "bP", "kr", "rB"];
+const GLYPHS = [
+  ["a.a.a", "aaaaa", ".aaa.", "..b..", ".bbb."],          // tulip
+  [".a.a.", "aaaaa", ".aaa.", "..a.."],                   // heart
+  ["..a..", ".aaa.", "aaaaa", ".aaa.", "..a.."],          // diamond
+  ["..a..", ".a.a.", "a.b.a", ".a.a.", "..a.."],          // ring
+  ["a...a", ".a.a.", "..b..", ".a.a.", "a...a"],          // cross
+  ["..a..", "..a..", "aabaa", "..a..", "..a.."],          // star
+  ["..a..", ".bab.", "aabaa", ".bab.", "..a.."],          // flower
+];
+function border(sd, wide) {
+  for (let tries = 0; ; tries++) {
+    seed = sd + tries * 104729;
+    const pal = BORDER_PALETTES[ri(0, BORDER_PALETTES.length - 1)].split("");
+    const g = GLYPHS[ri(0, GLYPHS.length - 1)], gh = g.length;
+    const p = ri(6, 7), m = wide ? ri(3, 4) : ri(2, 3), margin = ri(0, 2);
+    const w = 2 * (margin + 2) + (m - 1) * p + 1;
+    if ((w > 21 || w < (wide ? 18 : 13)) && tries < 100) continue;
+    const edge = ri(0, 2), h = gh + 2 + (edge ? 2 : 0) + ri(0, 1) * 2;
+    const cell = new Int8Array(w * h).fill(-1), top = (h - gh) >> 1;
+    const swap = rnd() < 0.4, A = swap ? 1 : 0, B = swap ? 0 : 1;
+    const side = x => Math.min(x, w - 1 - x);           // distance to the nearer end: keeps the band symmetric
+    for (let k = 0; k < m; k++) {                        // the motifs, p columns apart
+      const cx = margin + 2 + k * p;
+      for (let y = 0; y < gh; y++) for (let x = 0; x < 5; x++) {
+        const ch = g[y][x]; if (ch !== ".") cell[(top + y) * w + cx - 2 + x] = ch === "a" ? A : B;
+      }
+    }
+    const lineRow = (y, k, dash) => { for (let x = 0; x < w; x++) if (!dash || side(x) % 2 === 0) cell[y * w + x] = k; };
+    if (edge === 0) { lineRow(0, B, false); lineRow(h - 1, B, false); }
+    else if (edge === 1) { lineRow(0, B, false); lineRow(h - 1, B, false); lineRow(1, A, true); lineRow(h - 2, A, true); }
+    else for (let x = 0; x < w; x++) { const d = side(x) % 2; cell[d * w + x] = B; cell[(h - 1 - d) * w + x] = B; }
+    return tidy({ name: "border", w, h, cell, threads: pal });
+  }
+}
+
+// ---------- the deduction side ----------
+// one line of a nonogram: 0 unknown, 1 thread, 2 bare. Returns what follows from the runs, or null.
+function lineSolve(cells, runs) {
+  const L = cells.length, k = runs.length;
+  const fillAfter = new Uint8Array(L + 1), bare = new Int32Array(L + 1);
+  for (let i = L - 1; i >= 0; i--) fillAfter[i] = fillAfter[i + 1] || cells[i] === 1;
+  for (let i = 0; i < L; i++) bare[i + 1] = bare[i] + (cells[i] === 2);
+  const fits = (i, r) => i + r <= L && bare[i + r] - bare[i] === 0 && (i + r === L || cells[i + r] !== 1);
+  const ok = [];
+  for (let i = 0; i <= L; i++) ok.push(new Uint8Array(k + 1));
+  for (let i = L; i >= 0; i--) for (let j = k; j >= 0; j--) {
+    if (j === k) { ok[i][j] = fillAfter[i] ? 0 : 1; continue; }
+    if (i === L) { ok[i][j] = 0; continue; }
+    let v = cells[i] !== 1 && ok[i + 1][j];
+    if (!v && fits(i, runs[j])) v = ok[Math.min(L, i + runs[j] + 1)][j + 1];
+    ok[i][j] = v ? 1 : 0;
+  }
+  if (!ok[0][0]) return null;
+  const reach = [];
+  for (let i = 0; i <= L; i++) reach.push(new Uint8Array(k + 1));
+  const canX = new Uint8Array(L), canE = new Uint8Array(L);
+  reach[0][0] = 1;
+  for (let i = 0; i <= L; i++) for (let j = 0; j <= k; j++) {
+    if (!reach[i][j] || !ok[i][j]) continue;
+    if (j === k) { for (let q = i; q < L; q++) canE[q] = 1; continue; }
+    if (i < L && cells[i] !== 1 && ok[i + 1][j]) { canE[i] = 1; reach[i + 1][j] = 1; }
+    const r = runs[j];
+    if (fits(i, r)) {
+      const nx = Math.min(L, i + r + 1);
+      if (ok[nx][j + 1]) {
+        for (let q = i; q < i + r; q++) canX[q] = 1;
+        if (i + r < L) canE[i + r] = 1;
+        reach[nx][j + 1] = 1;
+      }
+    }
+  }
+  const out = new Int8Array(L);
+  for (let i = 0; i < L; i++) out[i] = cells[i] || (canX[i] && !canE[i] ? 1 : canE[i] && !canX[i] ? 2 : 0);
+  return out;
+}
+function runsOf(line) {          // line of booleans -> lengths of the runs
+  const r = []; let n = 0;
+  for (const v of line) { if (v) n++; else if (n) { r.push(n); n = 0; } }
+  if (n) r.push(n);
+  return r;
+}
+// solves the whole chart line by line; st: 0 unknown, 1 thread, 2 bare. Returns false on a contradiction.
+function solveLines(w, h, st, rowRuns, colRuns) {
+  let moved = true;
+  const row = new Int8Array(w), col = new Int8Array(h);
+  while (moved) {
+    moved = false;
+    for (let y = 0; y < h; y++) {
+      if (!rowRuns[y]) continue;
+      let open = false;
+      for (let x = 0; x < w; x++) { row[x] = st[y * w + x]; open = open || !row[x]; }
+      if (!open) continue;
+      const out = lineSolve(row, rowRuns[y]); if (!out) return false;
+      for (let x = 0; x < w; x++) if (out[x] !== row[x]) { st[y * w + x] = out[x]; moved = true; }
+    }
+    for (let x = 0; x < w; x++) {
+      if (!colRuns[x]) continue;
+      let open = false;
+      for (let y = 0; y < h; y++) { col[y] = st[y * w + x]; open = open || !col[y]; }
+      if (!open) continue;
+      const out = lineSolve(col, colRuns[x]); if (!out) return false;
+      for (let y = 0; y < h; y++) if (out[y] !== col[y]) { st[y * w + x] = out[y]; moved = true; }
+    }
+  }
+  return true;
+}
+
+// a chart to stitch: kind per cell 0 printed, 1 left to the mirror, 2 left to the counts
+function countClues(p, kind, clue) {
+  const { w, h, cell } = p, rowRuns = new Array(h).fill(null), colRuns = new Array(w).fill(null);
+  for (let y = 0; y < h; y++) {
+    let open = false; for (let x = 0; x < w; x++) open = open || kind[y * w + x] === 2;
+    if (open) rowRuns[y] = runsOf(Array.from({ length: w }, (_, x) => cell[y * w + x] === clue));
+  }
+  for (let x = 0; x < w; x++) {
+    let open = false; for (let y = 0; y < h; y++) open = open || kind[y * w + x] === 2;
+    if (open) colRuns[x] = runsOf(Array.from({ length: h }, (_, y) => cell[y * w + x] === clue));
+  }
+  return { rowRuns, colRuns };
+}
+function knownState(p, kind, clue) {
+  return Int8Array.from(p.cell, (v, i) => kind[i] === 2 ? 0 : v === clue ? 1 : 2);
+}
+// checks a counted chart with a fresh solver: true when reasoning alone finds every ringed square
+function countSolvable(p, kind, clue) {
+  const { rowRuns, colRuns } = countClues(p, kind, clue), st = knownState(p, kind, clue);
+  if (!solveLines(p.w, p.h, st, rowRuns, colRuns)) return false;
+  for (let i = 0; i < st.length; i++) {
+    if (!st[i]) return false;
+    if ((st[i] === 1) !== (p.cell[i] === clue)) return false;
+  }
+  return true;
+}
+
+function windowCells(p, f) {     // a random rectangle covering about f of the chart
+  const { w, h } = p, area = Math.max(4, f * w * h);
+  const ww = Math.max(2, Math.min(w, Math.round(Math.sqrt(area * w / h) * (0.75 + rnd() * 0.5))));
+  const wh = Math.max(2, Math.min(h, Math.round(area / ww)));
+  const x0 = ri(0, w - ww), y0 = ri(0, h - wh), out = [];
+  for (let y = y0; y < y0 + wh; y++) for (let x = x0; x < x0 + ww; x++) out.push(y * w + x);
+  return out;
+}
+
+function mirrorChart(p, strength) {
+  const { w, h, cell } = p, [lr, ud] = symmetry(p);
+  let best = null;
+  for (let t = 0; t < 30; t++) {
+    const win = windowCells(p, 0.12 + 0.38 * strength), inWin = new Uint8Array(w * h);
+    for (const i of win) inWin[i] = 1;
+    const kind = new Uint8Array(w * h);
+    let hidden = 0, stitched = 0;
+    for (const i of win) {
+      const x = i % w, y = (i / w) | 0, orbit = [i];
+      if (lr) orbit.push(y * w + w - 1 - x);
+      if (ud) orbit.push((h - 1 - y) * w + x);
+      if (lr && ud) orbit.push((h - 1 - y) * w + w - 1 - x);
+      if (orbit.some(j => !inWin[j])) { kind[i] = 1; hidden++; stitched += cell[i] >= 0; }
+    }
+    const score = stitched * 2 + hidden;
+    if (stitched >= 3 && (!best || score > best.score)) best = { kind, score, folds: [lr, ud] };
+  }
+  return best ? { mode: "mirror", kind: best.kind, folds: best.folds } : null;
+}
+
+function countChart(p, strength) {
+  const { w, h, cell } = p, N = w * h;
+  const counts = p.threads.map((_, k) => cell.reduce((s, v) => s + (v === k), 0));
+  const options = p.threads.map((_, k) => k).filter(k => counts[k] >= 6);
+  if (!options.length) return null;
+  const target = Math.min(Math.round(N * 0.55), Math.round(8 + 64 * strength));
+  let best = null;
+  for (let t = 0; t < 40; t++) {
+    const clue = pick(options);
+    const win = windowCells(p, Math.min(0.85, target / N * 1.6));
+    const kind = new Uint8Array(N);
+    for (const i of win) if (cell[i] === clue || cell[i] < 0) kind[i] = 2;
+    // a patient player's reasoning; where it stalls, one more square is printed
+    const st = knownState(p, kind, clue);
+    for (let guard = 0; guard < N; guard++) {
+      const { rowRuns, colRuns } = countClues(p, kind, clue);
+      if (!solveLines(w, h, st, rowRuns, colRuns)) break;
+      const open = [];
+      for (let i = 0; i < N; i++) if (!st[i]) open.push(i);
+      if (!open.length) break;
+      const i = pick(open); kind[i] = 0; st[i] = cell[i] === clue ? 1 : 2;
+    }
+    let hidden = 0, inks = 0;
+    for (let i = 0; i < N; i++) if (kind[i] === 2) { hidden++; inks += cell[i] === clue; }
+    if (hidden < 4 || inks < 2 || !countSolvable(p, kind, clue)) continue;
+    const { rowRuns, colRuns } = countClues(p, kind, clue);
+    const most = Math.max(...rowRuns.concat(colRuns).map(r => r ? r.length : 0));
+    if (most > 4) continue;
+    const score = Math.abs(hidden - target) + (inks < hidden * 0.3 ? 4 : 0);
+    if (!best || score < best.score) best = { score, kind, clue };
+  }
+  if (!best) return null;
+  const { rowRuns, colRuns } = countClues(p, best.kind, best.clue);
+  return { mode: "count", kind: best.kind, clue: best.clue, rowRuns, colRuns };
+}
+
+// ---------- levels ----------
+// every picture once as drawn, then once mirrored with more to work out; rosettes and borders between them
+const N_ROSE = 50, N_BORDER = 30;
+function buildLevels() {
+  const keep = seed;
+  const hand = PICS.map(([name, rows]) => fromRows(name, rows.trim().split("\n")));
+  const score = p => stitchCount(p) * (1 + 0.15 * p.threads.length);
+  const first = hand.findIndex(p => p.name === "heart");
+  const order = hand.map((p, i) => i).sort((a, b) => (a === first ? -1 : b === first ? 1 : score(hand[a]) - score(hand[b])));
+  const qH = order.map(i => ({ src: "h", idx: i, mirror: false })).concat(order.map(i => ({ src: "h", idx: i, mirror: true })));
+  const qR = Array.from({ length: N_ROSE }, (_, i) => ({ src: "r", idx: i }));
+  const qB = Array.from({ length: N_BORDER }, (_, i) => ({ src: "b", idx: i }));
+  const qs = [qH, qR, qB], tot = qs.map(q => q.length), list = [];
+  while (qs.some(q => q.length)) {
+    let bi = -1, bf = -1;
+    qs.forEach((q, k) => { const f = q.length / tot[k]; if (q.length && f > bf + 1e-9) { bf = f; bi = k; } });
+    list.push(qs[bi].shift());
+  }
+  seed = keep;
+  return { hand, list };
+}
+const { hand: HAND, list: LEVELS } = buildLevels();
+const TOTAL = LEVELS.length;
+
+function patternFor(lv) {
+  const e = LEVELS[lv - 1];
+  if (e.src === "h") return e.mirror ? mirrored(HAND[e.idx]) : HAND[e.idx];
+  if (e.src === "r") return rosette(seedFor(10000 + e.idx), Math.min(9, 5 + Math.floor(e.idx * 5 / N_ROSE)));
+  return border(seedFor(20000 + e.idx), e.idx >= N_BORDER / 2);
+}
+// which kind of chart a level gets, and how much of it is left to work out
+function planFor(lv) {
+  seed = seedFor(lv) ^ 0x2545f491;
+  if (lv <= 4 || lv % 7 === 0) return { mode: "full", strength: 0 };
+  if (lv < 24 && lv % 2 === 0) return { mode: "full", strength: 0 };
+  const strength = Math.min(1, Math.max(0, (lv - 5) / 120) * 0.85 + (lv % 5 === 0 ? 0.15 : 0));
+  return { mode: lv < 12 ? "mirror" : rnd() < 0.5 ? "count" : "mirror", strength };
+}
+function chartFor(lv) {
+  const p = patternFor(lv), plan = planFor(lv), N = p.w * p.h;
+  seed = seedFor(lv) ^ 0x68e31da4;
+  const [lr, ud] = symmetry(p);
+  let modes = plan.mode === "full" ? [] : plan.mode === "mirror" ? ["mirror", "count"] : ["count", "mirror"];
+  if (lv < 12) modes = modes.filter(m => m !== "count");
+  for (const m of modes) {
+    if (m === "mirror" && (lr || ud)) { const c = mirrorChart(p, plan.strength); if (c) return { p, ...c }; }
+    if (m === "count") { const c = countChart(p, plan.strength); if (c) return { p, ...c }; }
+  }
+  return { p, mode: "full", kind: new Uint8Array(N) };
+}
+// ---------- end core ----------
+
+// ---------- look ----------
+const NIGHT = "#221b1e", LINEN = "#c2b294", INK = "#3b2f26", MISTAKE = "#a8442c";
+const WOOD = "#b07b4b", WOOD_DARK = "#7d522f", WOOD_LIGHT = "#d9a46c", BRASS = "#c9a85a";
+const TINT = 0.36;
+
+// ---------- dom ----------
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const endBox = document.getElementById("end");
+const nextBtn = document.getElementById("next");
+const lvlLabel = document.getElementById("lvl");
+const hint = document.getElementById("hint");
+const rulesBtn = document.getElementById("rulesBtn");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const tr = (en, fr) => (window.sleepLang ? sleepLang.tr(en, fr) : en);
+document.title = tr("Cross-stitch", "Point de croix");
+
+// ---------- storage ----------
+const store = {
+  get(k) { try { return localStorage.getItem("stitch." + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem("stitch." + k, v); } catch (e) {} },
+};
+const saved = {
+  get() { return parseInt(store.get("level"), 10) || 1; },
+  set(n) { store.set("level", String(n)); },
+};
+
+// ---------- rules ----------
+const RULES = {
+  full: () => tr("pick a thread, then tap or drag along the chart to stitch. to unpick, tap a stitch with its own thread or take the seam ripper.",
+                 "choisissez un fil, puis touchez ou glissez sur la grille pour broder. pour découdre, touchez un point avec son propre fil ou prenez le découd-vite."),
+  mirror: () => tr("the motif is symmetric about the dashed lines: stitch each square marked with a dot like its mirror image.",
+                   "le motif est symétrique par rapport aux pointillés : brodez chaque case marquée d’un point comme son reflet."),
+  count: () => tr("each ringed square is either this thread or bare linen. the numbers give, in order, the lengths of the runs of this thread in each row and column.",
+                  "chaque case cerclée est soit de ce fil, soit en lin nu. les nombres donnent, dans l’ordre, la longueur des suites de ce fil sur chaque ligne et chaque colonne."),
+};
+// ---------- level state ----------
+let level = Math.min(TOTAL, Math.max(1, saved.get()));
+let chart, pat, N, st, born, fading, tool, state, wonAt, lastTouch = 0, dirty = true;
+let lineState = { rows: [], cols: [] };      // per counted line: 0 open, 1 matches, 2 cannot work out
+
+function newLevel(lv) {
+  level = lv;
+  lvlLabel.textContent = lv + " / " + TOTAL;
+  chart = chartFor(lv); pat = chart.p; N = pat.w * pat.h;
+  st = new Int8Array(N).fill(-1); born = new Float64Array(N); fading = [];
+  try {
+    const b = JSON.parse(store.get("board"));
+    if (b && b.lv === lv && typeof b.s === "string" && b.s.length === N)
+      for (let i = 0; i < N; i++) { const c = b.s.charCodeAt(i) - 97; st[i] = c >= 0 && c < pat.threads.length ? c : -1; }
+  } catch (e) {}
+  tool = 0; state = "play"; wonAt = 0;
+  endBox.classList.add("hidden");
+  const seen = (store.get("seen") || "").split(",");     // the rules show by themselves the first time each kind of chart comes up
+  if (!seen.includes(chart.mode)) store.set("seen", seen.concat(chart.mode).filter(Boolean).join(","));
+  showHint(!seen.includes(chart.mode));
+  check(false);
+}
+function showHint(on) {
+  hint.textContent = chart.mode === "full" ? RULES.full() : RULES[chart.mode]();
+  hint.classList.toggle("hidden", !on);
+  layout();
+}
+
+// ---------- rules check ----------
+const wrongAt = i => st[i] >= 0 && (chart.kind[i] === 2 ? st[i] !== chart.clue : st[i] !== pat.cell[i]);
+function lineStatus(cells) {     // cells: indexes of one counted line
+  const arr = new Int8Array(cells.length);
+  cells.forEach((i, q) => {
+    if (chart.kind[i] === 2) arr[q] = st[i] === chart.clue ? 1 : 0;
+    else arr[q] = pat.cell[i] === chart.clue ? 1 : 2;
+  });
+  return arr;
+}
+function check(fresh) {
+  dirty = true;
+  if (chart.mode === "count") {
+    const { w, h } = pat, rows = [], cols = [];
+    for (let y = 0; y < h; y++) {
+      if (!chart.rowRuns[y]) { rows.push(0); continue; }
+      const cells = Array.from({ length: w }, (_, x) => y * w + x);
+      rows.push(judge(cells, chart.rowRuns[y]));
+    }
+    for (let x = 0; x < w; x++) {
+      if (!chart.colRuns[x]) { cols.push(0); continue; }
+      const cells = Array.from({ length: h }, (_, y) => y * w + x);
+      cols.push(judge(cells, chart.colRuns[x]));
+    }
+    lineState = { rows, cols };
+  }
+  if (fresh) {
+    let s = "";
+    for (let i = 0; i < N; i++) s += st[i] < 0 ? "." : String.fromCharCode(97 + st[i]);
+    store.set("board", JSON.stringify({ lv: level, s }));
+  }
+  if (state !== "play") return;
+  for (let i = 0; i < N; i++) if (st[i] !== pat.cell[i]) return;
+  state = "won"; wonAt = performance.now();
+  saved.set(level % TOTAL + 1);                       // progress is kept the moment the level is done
+  store.set("board", "");
+  hint.classList.add("hidden");
+  setTimeout(() => {
+    if (state !== "won") return;
+    layout(); endBox.classList.remove("hidden"); nextBtn.focus({ preventScroll: true });
+  }, calm.matches ? 300 : 1700);
+}
+function judge(cells, runs) {
+  const arr = lineStatus(cells);
+  if (!lineSolve(arr, runs)) return 2;
+  const got = runsOf(Array.from(arr, v => v === 1));
+  return got.length === runs.length && got.every((v, k) => v === runs[k]) ? 1 : 0;
+}
+
+// ---------- moves ----------
+function setCell(i, v, now) {
+  if (st[i] === v) return false;
+  if (st[i] >= 0) fading.push({ i, k: st[i], t: now });
+  st[i] = v; born[i] = now; lastTouch = now;
+  return true;
+}
+
+// ---------- layout ----------
+let W, H, dpr, cs, gx, gy, clueL, clueT, fab, ring, skeinY, slots = [], font;
+function layout() {
+  W = innerWidth; H = innerHeight; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+  if (!pat) return;
+  const { w, h } = pat;
+  // room for the counts, in cells
+  let lu = 0, tu = 0;
+  if (chart.mode === "count") {
+    for (const r of chart.rowRuns) if (r) lu = Math.max(lu, r.reduce((s, v) => s + (v > 9 ? 1.05 : 0.72), 0.35));
+    for (const r of chart.colRuns) if (r) tu = Math.max(tu, r.length * 0.7 + 0.3);
+  }
+  const top = 46, skeinH = 70;
+  const hintH = hint.classList.contains("hidden") ? 0 : hint.offsetHeight + 8;
+  const availW = W - 16, availH = H - top - skeinH - hintH - 26;
+  ring = 13;
+  const pad = 0.6, extra = 2 * ring + 2 * 10 + 12;
+  cs = Math.floor(Math.min((availW - extra) / (w + lu + 2 * pad), (availH - extra) / (h + tu + 2 * pad), 46));
+  cs = Math.max(cs, 8);
+  ring = Math.max(9, Math.min(15, Math.round(cs * 0.6)));
+  clueL = lu * cs; clueT = tu * cs;
+  const fw = (w + 2 * pad) * cs + clueL + 20, fh = (h + 2 * pad) * cs + clueT + 20;
+  const fx = Math.round((W - fw) / 2), blockH = fh + ring * 3.6 + 12 + skeinH + hintH;
+  const fy = Math.round(top + ring * 2.6 + Math.max(0, (H - top - 10 - blockH) * 0.45));
+  fab = { x: fx, y: fy, w: fw, h: fh, r: Math.min(fw, fh) * 0.15 };
+  gx = Math.round(fx + 10 + pad * cs + clueL); gy = Math.round(fy + 10 + pad * cs + clueT);
+  font = Math.max(9, Math.round(cs * 0.5));
+  // skeins below the hoop, and the unpicker at the end
+  skeinY = fy + fh + ring + 12;
+  const n = pat.threads.length + 1, sw = Math.min(58, Math.floor((W - 16) / n));
+  slots = [];
+  for (let k = 0; k < n; k++) slots.push({ x: Math.round(W / 2 - (n * sw) / 2 + k * sw), y: skeinY, w: sw, h: skeinH - 6 });
+  hint.style.top = (skeinY + skeinH) + "px";
+  endBox.style.top = (skeinY + 10) + "px";
+  makeLinen();
+  dirty = true;
+}
+
+// ---------- drawing ----------
+let linen = null;
+function makeLinen() {           // a small tile of woven threads
+  const c = document.createElement("canvas"), s = 48; c.width = c.height = s;
+  const g = c.getContext("2d");
+  g.fillStyle = LINEN; g.fillRect(0, 0, s, s);
+  const keep = seed; seed = 12345;
+  for (let k = 0; k < s; k += 2) {
+    g.fillStyle = rnd() < 0.5 ? "rgba(255,248,230,0.09)" : "rgba(80,60,35,0.08)"; g.fillRect(k, 0, 1, s);
+    g.fillStyle = rnd() < 0.5 ? "rgba(255,248,230,0.07)" : "rgba(80,60,35,0.09)"; g.fillRect(0, k, s, 1);
+  }
+  seed = keep;
+  linen = ctx.createPattern(c, "repeat");
+}
+function rrect(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function shade(hex, f) {         // f < 0 darker, f > 0 lighter
+  const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255];
+  return "rgb(" + c.map(v => Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f)).join(",") + ")";
+}
+function symbol(k, cx, cy, s) {  // the printed chart mark of thread k
+  const r = s * 0.17;
+  ctx.fillStyle = ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1, s * 0.08);
+  ctx.beginPath();
+  switch (k % 8) {
+    case 0: ctx.arc(cx, cy, r, 0, 7); ctx.fill(); break;
+    case 1: ctx.moveTo(cx, cy - r * 1.1); ctx.lineTo(cx + r * 1.1, cy + r * 0.9); ctx.lineTo(cx - r * 1.1, cy + r * 0.9); ctx.fill(); break;
+    case 2: ctx.rect(cx - r * 0.9, cy - r * 0.9, r * 1.8, r * 1.8); ctx.fill(); break;
+    case 3: ctx.moveTo(cx, cy - r * 1.25); ctx.lineTo(cx + r * 1.05, cy); ctx.lineTo(cx, cy + r * 1.25); ctx.lineTo(cx - r * 1.05, cy); ctx.fill(); break;
+    case 4: ctx.lineWidth = Math.max(1.2, s * 0.11); ctx.moveTo(cx - r * 1.1, cy); ctx.lineTo(cx + r * 1.1, cy); ctx.moveTo(cx, cy - r * 1.1); ctx.lineTo(cx, cy + r * 1.1); ctx.stroke(); break;
+    case 5: ctx.rect(cx - r * 0.9, cy - r, r * 0.6, r * 2); ctx.rect(cx + r * 0.3, cy - r, r * 0.6, r * 2); ctx.fill(); break;
+    case 6: ctx.moveTo(cx - r, cy - r); ctx.lineTo(cx - r, cy + r); ctx.lineTo(cx + r, cy + r); ctx.fill(); break;
+    default: ctx.rect(cx - r * 0.85, cy - r * 0.85, r * 1.7, r * 1.7); ctx.stroke();
+  }
+}
+function leg(x1, y1, x2, y2, f, colour, width) {
+  if (f <= 0) return;
+  const ex = x1 + (x2 - x1) * f, ey = y1 + (y2 - y1) * f;
+  ctx.strokeStyle = colour; ctx.lineWidth = width;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(ex, ey); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.28)"; ctx.lineWidth = width * 0.3;    // the sheen of the strands
+  const nx = -(y2 - y1), ny = x2 - x1, l = Math.hypot(nx, ny) || 1, o = width * 0.18;
+  ctx.beginPath(); ctx.moveTo(x1 + nx / l * o, y1 + ny / l * o); ctx.lineTo(ex + nx / l * o, ey + ny / l * o); ctx.stroke();
+}
+function stitch(x, y, s, hex, p, alpha) {      // a cross: first leg / then leg \
+  const a = s * 0.15, b = s * 0.85, wdt = Math.max(1.6, s * 0.23);
+  ctx.globalAlpha = alpha; ctx.lineCap = "round";
+  leg(x + a, y + b, x + b, y + a, Math.min(1, p * 2), shade(hex, -0.14), wdt);
+  leg(x + a, y + a, x + b, y + b, Math.max(0, p * 2 - 1), hex, wdt);
+  ctx.globalAlpha = 1;
+}
+function draw(now) {
+  dirty = false;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = NIGHT; ctx.fillRect(0, 0, W, H);
+  const { w, h } = pat, f = fab;
+  const fade = state === "won" ? (calm.matches ? 0 : Math.max(0, 1 - (now - wonAt) / 1200)) : 1;
+  // the hoop, its shadow, then the cloth stretched in it
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 14; ctx.shadowOffsetY = 4;
+  rrect(f.x - ring, f.y - ring, f.w + 2 * ring, f.h + 2 * ring, f.r + ring); ctx.fillStyle = WOOD; ctx.fill(); ctx.restore();
+  rrect(f.x - ring, f.y - ring, f.w + 2 * ring, f.h + 2 * ring, f.r + ring); ctx.fillStyle = WOOD; ctx.fill();
+  ctx.strokeStyle = WOOD_LIGHT; ctx.lineWidth = 2;
+  rrect(f.x - ring + 2, f.y - ring + 2, f.w + 2 * ring - 4, f.h + 2 * ring - 4, f.r + ring - 2); ctx.stroke();
+  ctx.strokeStyle = WOOD_DARK; ctx.lineWidth = 1.5;
+  rrect(f.x - ring * 0.45, f.y - ring * 0.45, f.w + ring * 0.9, f.h + ring * 0.9, f.r + ring * 0.45); ctx.stroke();
+  rrect(f.x, f.y, f.w, f.h, f.r); ctx.fillStyle = linen; ctx.fill();
+  ctx.strokeStyle = "rgba(60,40,20,0.35)"; ctx.lineWidth = 2; ctx.stroke();
+  // the brass screw at the top
+  const bx = f.x + f.w / 2;
+  ctx.fillStyle = BRASS; ctx.fillRect(bx - ring * 0.9, f.y - ring * 1.9, ring * 1.8, ring * 1.3);
+  ctx.fillStyle = shade(BRASS, -0.3); ctx.fillRect(bx - ring * 0.9, f.y - ring * 1.35, ring * 1.8, ring * 0.18);
+  ctx.beginPath(); ctx.arc(bx, f.y - ring * 2.1, ring * 0.45, 0, 7); ctx.fillStyle = BRASS; ctx.fill();
+
+  ctx.save(); rrect(f.x, f.y, f.w, f.h, f.r); ctx.clip();
+  if (fade > 0) {
+    ctx.globalAlpha = fade;
+    // printed chart: grid, tinted squares, marks
+    for (let i = 0; i < N; i++) {
+      const x = gx + (i % w) * cs, y = gy + ((i / w) | 0) * cs, v = pat.cell[i], k = chart.kind[i];
+      if (st[i] >= 0 && !wrongAt(i)) continue;
+      if (k === 0 && v >= 0) {
+        ctx.globalAlpha = fade * TINT; ctx.fillStyle = THREAD[pat.threads[v]]; ctx.fillRect(x, y, cs, cs);
+        ctx.globalAlpha = fade * 0.82; symbol(v, x + cs / 2, y + cs / 2, cs);
+        ctx.globalAlpha = fade;
+      } else if (k === 1 && st[i] < 0) {
+        ctx.fillStyle = INK; ctx.globalAlpha = fade * 0.55;
+        ctx.beginPath(); ctx.arc(x + cs / 2, y + cs / 2, Math.max(1.3, cs * 0.09), 0, 7); ctx.fill();
+        ctx.globalAlpha = fade;
+      } else if (k === 2 && st[i] < 0) {
+        ctx.strokeStyle = shade(THREAD[pat.threads[chart.clue]], -0.25); ctx.lineWidth = Math.max(1.2, cs * 0.08);
+        ctx.beginPath(); ctx.arc(x + cs / 2, y + cs / 2, cs * 0.27, 0, 7); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = fade * 0.17; ctx.fillStyle = INK;
+    for (let k = 0; k <= w; k++) ctx.fillRect(gx + k * cs - 0.5, gy, 1, h * cs);
+    for (let k = 0; k <= h; k++) ctx.fillRect(gx, gy + k * cs - 0.5, w * cs, 1);
+    ctx.globalAlpha = fade;
+    if (chart.mode === "mirror") drawFolds();
+    if (chart.mode === "count") drawCounts();
+    ctx.globalAlpha = 1;
+  }
+  // stitches
+  const anim = calm.matches ? 1e9 : 1;
+  for (let i = 0; i < N; i++) {
+    if (st[i] < 0) continue;
+    const x = gx + (i % w) * cs, y = gy + ((i / w) | 0) * cs, wrong = wrongAt(i);
+    stitch(x, y, cs, THREAD[pat.threads[st[i]]], Math.min(1, (now - born[i]) * anim / 320), wrong ? 0.62 : 1);
+    if (wrong) {
+      ctx.strokeStyle = MISTAKE; ctx.lineWidth = Math.max(1.5, cs * 0.07); ctx.globalAlpha = 0.85;
+      ctx.strokeRect(x + 1.5, y + 1.5, cs - 3, cs - 3); ctx.globalAlpha = 1;
+    }
+  }
+  fading = fading.filter(o => now - o.t < 260 && !calm.matches && st[o.i] < 0);
+  for (const o of fading) stitch(gx + (o.i % w) * cs, gy + ((o.i / w) | 0) * cs, cs, THREAD[pat.threads[o.k]], 1, 1 - (now - o.t) / 260);
+  ctx.restore();
+  if (state === "play") drawSkeins();
+  else if (fade > 0) { ctx.globalAlpha = fade; drawSkeins(); ctx.globalAlpha = 1; }
+}
+function drawFolds() {
+  const [lr, ud] = chart.folds, { w, h } = pat, a = ctx.globalAlpha;
+  ctx.strokeStyle = INK; ctx.globalAlpha = a * 0.6; ctx.lineWidth = Math.max(1.5, cs * 0.07);
+  ctx.setLineDash([cs * 0.28, cs * 0.22]);
+  const mx = gx + (w * cs) / 2, my = gy + (h * cs) / 2, t = Math.max(5, cs * 0.35);
+  ctx.beginPath();
+  if (lr) { ctx.moveTo(mx, gy - t * 0.6); ctx.lineTo(mx, gy + h * cs + t * 0.6); }
+  if (ud) { ctx.moveTo(gx - t * 0.6, my); ctx.lineTo(gx + w * cs + t * 0.6, my); }
+  ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = INK; ctx.beginPath();                // little arrows at the ends, as on a printed chart
+  if (lr) { ctx.moveTo(mx - t / 2, gy - t * 1.6); ctx.lineTo(mx + t / 2, gy - t * 1.6); ctx.lineTo(mx, gy - t * 0.8);
+            ctx.moveTo(mx - t / 2, gy + h * cs + t * 1.6); ctx.lineTo(mx + t / 2, gy + h * cs + t * 1.6); ctx.lineTo(mx, gy + h * cs + t * 0.8); }
+  if (ud) { ctx.moveTo(gx - t * 1.6, my - t / 2); ctx.lineTo(gx - t * 1.6, my + t / 2); ctx.lineTo(gx - t * 0.8, my);
+            ctx.moveTo(gx + w * cs + t * 1.6, my - t / 2); ctx.lineTo(gx + w * cs + t * 1.6, my + t / 2); ctx.lineTo(gx + w * cs + t * 0.8, my); }
+  ctx.fill(); ctx.globalAlpha = a;
+}
+function drawCounts() {
+  const { w, h } = pat, a = ctx.globalAlpha, hex = THREAD[pat.threads[chart.clue]];
+  ctx.font = font + "px system-ui, -apple-system, 'Segoe UI', sans-serif";
+  ctx.textBaseline = "middle";
+  const tone = s => { ctx.globalAlpha = a * (s === 1 ? 0.38 : 0.95); ctx.fillStyle = s === 2 ? MISTAKE : INK; };
+  const band = (x, y, bw, bh) => { ctx.globalAlpha = a * 0.22; ctx.fillStyle = MISTAKE; ctx.fillRect(x, y, bw, bh); };
+  for (let y = 0; y < h; y++) {
+    const r = chart.rowRuns[y]; if (!r) continue;
+    const s = lineState.rows[y], cy = gy + (y + 0.5) * cs;
+    if (s === 2) band(gx - clueL, gy + y * cs + 1, clueL - 2, cs - 2);
+    tone(s); ctx.textAlign = "right";
+    let x = gx - cs * 0.22;
+    for (let k = r.length - 1; k >= 0; k--) { ctx.fillText(String(r[k]), x, cy); x -= (r[k] > 9 ? 1.05 : 0.72) * cs; }
+  }
+  ctx.textAlign = "center";
+  for (let x = 0; x < w; x++) {
+    const r = chart.colRuns[x]; if (!r) continue;
+    const s = lineState.cols[x], cx = gx + (x + 0.5) * cs;
+    if (s === 2) band(gx + x * cs + 1, gy - clueT, cs - 2, clueT - 2);
+    tone(s);
+    let y = gy - cs * 0.42;
+    for (let k = r.length - 1; k >= 0; k--) { ctx.fillText(String(r[k]), cx, y); y -= 0.7 * cs; }
+  }
+  // which thread the numbers count: a stitch of it in the corner
+  const sz = Math.min(cs * 1.1, Math.max(clueL, cs * 0.8), Math.max(clueT, cs * 0.8));
+  ctx.globalAlpha = a;
+  stitch(gx - sz - cs * 0.15, gy - sz - cs * 0.15, sz, hex, 1, a);
+  ctx.globalAlpha = a;
+}
+function drawSkeins() {
+  const n = pat.threads.length, a = ctx.globalAlpha;
+  ctx.font = "11px ui-monospace, Menlo, Consolas, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  for (let k = 0; k <= n; k++) {
+    const s = slots[k], on = tool === k, cx = s.x + s.w / 2, lift = on ? -5 : 0;
+    if (on) { ctx.fillStyle = "rgba(239,226,208,0.13)"; rrect(s.x + 3, s.y - 4, s.w - 6, s.h + 2, 8); ctx.fill(); }
+    if (k === n) { unpicker(cx, s.y + 24 + lift, on); continue; }
+    const hex = THREAD[pat.threads[k]];
+    let left = 0;
+    for (let i = 0; i < N; i++) if (pat.cell[i] === k && st[i] !== k) left++;
+    ctx.globalAlpha = a * (left ? 1 : 0.5);
+    const hw = Math.min(13, s.w * 0.26), top = s.y + 4 + lift, hh = 40;
+    // the hank: a loop of strands, then the paper band with the chart mark
+    rrect(cx - hw, top, hw * 2, hh, hw); ctx.fillStyle = hex; ctx.fill();
+    ctx.lineWidth = 1;
+    for (let q = -2; q <= 2; q++) {
+      ctx.strokeStyle = q % 2 ? "rgba(0,0,0,0.16)" : "rgba(255,255,255,0.2)";
+      ctx.beginPath(); ctx.moveTo(cx + q * hw * 0.33, top + 4); ctx.lineTo(cx + q * hw * 0.33, top + hh - 4); ctx.stroke();
+    }
+    ctx.fillStyle = "#efe6d4"; ctx.fillRect(cx - hw - 2, top + hh / 2 - 8, hw * 2 + 4, 16);
+    symbol(k, cx, top + hh / 2, 23);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = on ? "#efe2d0" : "#a8968a";
+    ctx.fillText(left ? String(left) : "", cx, s.y + s.h + 2);
+    if (on) { ctx.fillStyle = "#efe2d0"; ctx.fillRect(cx - hw, s.y + s.h - 12, hw * 2, 2); }
+  }
+}
+function unpicker(cx, cy, on) {  // a seam ripper
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.5);
+  ctx.fillStyle = on ? "#e7d6bf" : "#cbb9a3"; rrect(-4, 2, 8, 18, 3); ctx.fill();
+  ctx.strokeStyle = "#c9ccd4"; ctx.lineWidth = 2; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(0, -10); ctx.lineTo(-3, -16); ctx.moveTo(0, -10); ctx.lineTo(3, -14); ctx.stroke();
+  ctx.fillStyle = "#c8323c"; ctx.beginPath(); ctx.arc(3, -14.5, 2, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+// ---------- input: pick a skein; tap or drag on the chart ----------
+let press = null;
+function cellAt(x, y) {
+  const cx = Math.floor((x - gx) / cs), cy = Math.floor((y - gy) / cs);
+  return cx >= 0 && cy >= 0 && cx < pat.w && cy < pat.h ? cy * pat.w + cx : -1;
+}
+function apply(i, now) {
+  const n = pat.threads.length;
+  if (press.mode === "unpick") { if (st[i] >= 0 && (tool === n || st[i] === tool)) setCell(i, -1, now); }
+  else if (st[i] < 0 || i === press.start) setCell(i, tool, now);
+}
+cv.addEventListener("pointerdown", e => {
+  if (state !== "play" || press) return;
+  const now = performance.now();
+  for (let k = 0; k < slots.length; k++) {
+    const s = slots[k];
+    if (e.clientX >= s.x && e.clientX < s.x + s.w && e.clientY >= s.y - 6 && e.clientY < s.y + s.h + 6) { tool = k; dirty = true; return; }
+  }
+  const i = cellAt(e.clientX, e.clientY); if (i < 0) return;
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  const n = pat.threads.length;
+  press = { id: e.pointerId, start: i, last: i, mode: tool === n || st[i] === tool ? "unpick" : "stitch" };
+  apply(i, now); check(false);
+});
+cv.addEventListener("pointermove", e => {
+  if (!press || e.pointerId !== press.id) return;
+  const i = cellAt(e.clientX, e.clientY);
+  if (i < 0 || i === press.last) return;
+  const w = pat.w, ax = press.last % w, ay = (press.last / w) | 0, bx = i % w, by = (i / w) | 0;
+  const steps = Math.max(Math.abs(bx - ax), Math.abs(by - ay)), now = performance.now();
+  for (let s = 1; s <= steps; s++) apply(Math.round(ay + (by - ay) * s / steps) * w + Math.round(ax + (bx - ax) * s / steps), now + s * 40);
+  press.last = i; check(false);
+});
+function release(e) {
+  if (!press || e.pointerId !== press.id) return;
+  press = null; check(true);
+}
+cv.addEventListener("pointerup", release);
+cv.addEventListener("pointercancel", release);
+rulesBtn.addEventListener("click", () => { if (state === "play") showHint(hint.classList.contains("hidden")); });
+nextBtn.addEventListener("click", () => newLevel(level % TOTAL + 1));
+addEventListener("keydown", e => {
+  if (state !== "play" || !pat) return;
+  const d = parseInt(e.key, 10);
+  if (d >= 1 && d <= pat.threads.length + 1) { tool = d - 1; dirty = true; }
+});
+
+// ---------- loop: about 30 frames a second, and only while something moves ----------
+let last = 0;
+function frame(t) {
+  if (t - last >= 30) {
+    last = t;
+    const moving = !calm.matches && (fading.length || t - lastTouch < 1200 || (state === "won" && t - wonAt < 1400));
+    if (dirty || moving) draw(t);
+  }
+  requestAnimationFrame(frame);
+}
+addEventListener("resize", layout);
+calm.addEventListener && calm.addEventListener("change", () => { dirty = true; });
+
+newLevel(level);
+requestAnimationFrame(t => { last = t; frame(t); });
+
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}
+</script>
+</body>
+</html>
