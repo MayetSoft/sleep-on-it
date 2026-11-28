@@ -10,6 +10,8 @@
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="icon" href="../../icon-192.png">
 <link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<script>document.title = sleepLang.tr("Rain on the window", "Pluie sur la vitre");</script>
 <style>
   html, body { margin: 0; height: 100%; background: #070c17; overflow: hidden;
     touch-action: none; -webkit-user-select: none; user-select: none;
@@ -17,7 +19,7 @@
   canvas { position: fixed; inset: 0; display: block; touch-action: none; }
   button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
     color: #e6ecf8; background: #13203a; border: 1px solid #4a5f8f; border-radius: 6px;
-    width: 104px; padding: 14px 0; cursor: pointer; }
+    min-width: 104px; padding: 14px 14px; cursor: pointer; }
   button:active { background: #0d172b; }
   button:focus-visible { outline: 2px solid #e6ecf8; outline-offset: 3px; }
   #home { position: fixed; top: env(safe-area-inset-top); left: 4px; padding: 14px 10px;
@@ -25,7 +27,7 @@
   #home:focus-visible { outline: 2px solid #e6ecf8; outline-offset: 0; }
   #bar { position: fixed; top: calc(3px + env(safe-area-inset-top)); display: flex; align-items: center; gap: 12px; height: 44px; }
   #lvl { font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #b4c2e0; }
-  #speed { width: auto; min-width: 52px; height: 36px; padding: 0 12px; font-size: 13px; color: #c8d3ec; }
+  #speed { min-width: 52px; height: 36px; padding: 0 12px; font-size: 13px; color: #c8d3ec; }
   #hint { position: fixed; left: 0; right: 0; padding: 0 20px; text-align: center;
     font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .03em; color: #b4c2e0; }
   #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; }
@@ -35,10 +37,10 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<a id="home" href="../../index.html">‹ all games</a>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
 <div id="bar"><div id="lvl"></div><button id="speed">1×</button></div>
-<div id="hint" class="hidden">draw on the glass to gather rain into a drop that fills the ring</div>
-<div id="end" class="hidden"><button id="next">next</button></div>
+<div id="hint" class="hidden"><span class="en">draw on the glass to gather rain into a drop that fills the ring</span><span class="fr">tracez sur la vitre pour réunir la pluie et remplir l’anneau</span></div>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
 <div id="probe"></div>
 <script>
 "use strict";
@@ -389,7 +391,7 @@ function layout() {
   W = innerWidth; H = innerHeight; dpr = window.devicePixelRatio || 1;
   cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px";
   const safeTop = document.getElementById("probe").offsetHeight || 0;
-  const top = safeTop + 52, bottom = 64;
+  const top = safeTop + 52, bottom = Math.max(64, hint.classList.contains("hidden") ? 0 : 34 + hint.offsetHeight);   // room for the hint under the sill
   sc = Math.min((W - 28) / GW, (H - top - bottom) / GH);
   gw = GW * sc; gh = GH * sc; gx = (W - gw) / 2; gy = top + Math.max(0, (H - top - bottom - gh) / 2) * 0.4;
   frameW = Math.max(7, sc * 2.2); sillH = Math.max(16, sc * 4.5);
