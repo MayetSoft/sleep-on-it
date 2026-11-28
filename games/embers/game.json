@@ -1,0 +1,11 @@
+{
+  "order": 5,
+  "title": {
+    "en": "Embers",
+    "fr": "Braises"
+  },
+  "text": {
+    "en": "Place a few sparks and watch the Game of Life spread them like glowing embers. Choose sparks whose fire reaches every ringed cell.",
+    "fr": "Placez quelques étincelles et regardez le Jeu de la vie les propager comme des braises. Choisissez celles dont le feu atteint chaque case cerclée."
+  }
+}

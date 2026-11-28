@@ -6,11 +6,11 @@
 #   FTP_USER        FTP account; its home folder is the site's document root
 #   LFTP_PASSWORD   password, read by lftp from the environment so it never appears in a command line
 #
-# Sends files that are new or changed, and leaves everything else on the server in place.
-# docs/, tools/, .github/, git files and README.md stay in the repository.
+# Uploads the built site in _site/ (run tools/build.py first). Sends files that are new or changed,
+# and leaves everything else on the server in place.
 set -euo pipefail
 : "${FTP_HOST:?set FTP_HOST}" "${FTP_USER:?set FTP_USER}" "${LFTP_PASSWORD:?set LFTP_PASSWORD}"
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../_site"
 
 lftp -c "
 set ftp:ssl-force true
