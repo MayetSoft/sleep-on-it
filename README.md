@@ -28,7 +28,8 @@ icon-192.png           app icons
 icon-512.png
 .htaccess              Apache headers: content security policy limited to the site's own origin
 docs/CONVENTIONS.md    shared rules for every game
-tools/                 test helpers (not needed on the server)
+tools/                 test helpers and the offline-list check (kept off the server)
+.github/workflows/     the deploy workflow
 games/<game>/
   index.html           the whole game in one file
   icon.png             picture used on the landing page
@@ -45,25 +46,22 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000. Service workers need `localhost` or HTTPS.
 
-## Deploying to o2switch
+## Deploying
 
-The site is a set of static files. One way to publish it on the cPanel account, from an SSH session on the server (replace the folder with the site's document root):
+Every push to `main` (that is, every merged pull request) deploys the site to https://sleep.mayetsoft.fr. The workflow in `.github/workflows/deploy.yml`:
 
-```
-cd ~/sleep-on-it.example.org
-git clone https://github.com/MayetSoft/sleep-on-it.git .
-```
+1. checks that every page, icon and picture script is in the service worker's offline list (`tools/check_offline_list.py`; this check also runs on every pull request);
+2. writes a fresh cache name into `sw.js`, so phones that installed the app fetch the new files;
+3. uploads the site over FTPS, sending only the files that changed since the last deploy;
+4. checks that the live site answers and serves the new `sw.js`.
 
-To update later:
+`docs/`, `tools/`, `.github/` and `README.md` stay in the repository. The `.htaccess` file is uploaded and sets the security headers.
 
-```
-cd ~/sleep-on-it.example.org
-git pull
-```
+A deploy can also be started by hand from the repository's Actions tab ("deploy", then "Run workflow").
 
-The `.htaccess` file in the repository sets the security headers. `docs/`, `tools/` and `README.md` are harmless on the server; delete them there if you prefer.
+The workflow reads three repository secrets: `DEPLOY_FTP_HOST`, `DEPLOY_FTP_USERNAME` and `DEPLOY_FTP_PASSWORD`. The FTP account opens straight into the site's document root.
 
-Whenever any file changes, bump `CACHE` in `sw.js` (for example `sleep-on-it-v4`) so installed copies pick up the new version. When a file is added, add it to the `FILES` list in `sw.js` too.
+When a file is added to a game, add it to the `FILES` list in `sw.js`; the check names any file that is missing.
 
 ## Adding an Ants picture
 
