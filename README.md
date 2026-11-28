@@ -52,12 +52,16 @@ Every push to `main` (that is, every merged pull request) deploys the site to ht
 
 1. checks that every page, icon and picture script is in the service worker's offline list (`tools/check_offline_list.py`; this check also runs on every pull request);
 2. writes a fresh cache name into `sw.js`, so phones that installed the app fetch the new files;
-3. uploads the site over FTPS, sending only the files that changed since the last deploy;
+3. uploads the site over FTPS with `tools/deploy_ftp.sh` (lftp), sending new and changed files and leaving everything else on the server in place;
 4. checks that the live site answers and serves the new `sw.js`.
 
 `docs/`, `tools/`, `.github/` and `README.md` stay in the repository. The `.htaccess` file is uploaded and sets the security headers.
 
-A deploy can also be started by hand from the repository's Actions tab ("deploy", then "Run workflow").
+A deploy can also be started by hand from the repository's Actions tab ("deploy", then "Run workflow"), or run from a computer with lftp installed:
+
+```
+FTP_HOST=<host> FTP_USER=<user> LFTP_PASSWORD=<password> tools/deploy_ftp.sh
+```
 
 The workflow reads three repository secrets: `DEPLOY_FTP_HOST`, `DEPLOY_FTP_USERNAME` and `DEPLOY_FTP_PASSWORD`. The FTP account opens straight into the site's document root.
 
