@@ -15,7 +15,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Every site file is in the offline list
         run: python3 tools/check_offline_list.py
 
@@ -27,7 +27,7 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # A new cache name on every deploy, so installed copies fetch the new files.
       - name: Stamp the service worker cache name
@@ -35,24 +35,16 @@ jobs:
           sed -i -E "s/const CACHE = \"[^\"]+\";/const CACHE = \"sleep-on-it-${GITHUB_SHA::8}\";/" sw.js
           grep -q "sleep-on-it-${GITHUB_SHA::8}" sw.js
 
-      # Uploads only what changed since the last deploy (state kept in .ftp-deploy-sync-state.json on the server).
+      # lftp keeps TLS on both the control and data connections, and retries dropped transfers.
       - name: Upload over FTPS
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.DEPLOY_FTP_HOST }}
-          username: ${{ secrets.DEPLOY_FTP_USERNAME }}
-          password: ${{ secrets.DEPLOY_FTP_PASSWORD }}
-          protocol: ftps
-          local-dir: ./
-          server-dir: ./
-          exclude: |
-            **/.git*
-            **/.git*/**
-            .github/**
-            docs/**
-            tools/**
-            README.md
-            **/.DS_Store
+        env:
+          FTP_HOST: ${{ secrets.DEPLOY_FTP_HOST }}
+          FTP_USER: ${{ secrets.DEPLOY_FTP_USERNAME }}
+          LFTP_PASSWORD: ${{ secrets.DEPLOY_FTP_PASSWORD }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lftp
+          bash tools/deploy_ftp.sh
 
       - name: The live site answers
         run: |
