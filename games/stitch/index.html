@@ -635,9 +635,9 @@ function border(sd, wide) {
     seed = sd + tries * 104729;
     const pal = BORDER_PALETTES[ri(0, BORDER_PALETTES.length - 1)].split("");
     const g = GLYPHS[ri(0, GLYPHS.length - 1)], gh = g.length;
-    const p = ri(6, 7), m = wide ? ri(3, 4) : ri(2, 3), margin = ri(0, 2);
+    const p = ri(6, 7), m = wide ? 3 : ri(2, 3), margin = ri(0, 1);
     const w = 2 * (margin + 2) + (m - 1) * p + 1;
-    if ((w > 21 || w < (wide ? 18 : 13)) && tries < 100) continue;
+    if ((w > 19 || w < (wide ? 17 : 13)) && tries < 100) continue;
     const edge = ri(0, 2), h = gh + 2 + (edge ? 2 : 0) + ri(0, 1) * 2;
     const cell = new Int8Array(w * h).fill(-1), top = (h - gh) >> 1;
     const swap = rnd() < 0.4, A = swap ? 1 : 0, B = swap ? 0 : 1;
@@ -1004,23 +1004,23 @@ function layout() {
   // room for the counts, in cells
   let lu = 0, tu = 0;
   if (chart.mode === "count") {
-    for (const r of chart.rowRuns) if (r) lu = Math.max(lu, r.reduce((s, v) => s + (v > 9 ? 1.05 : 0.72), 0.35));
-    for (const r of chart.colRuns) if (r) tu = Math.max(tu, r.length * 0.7 + 0.3);
+    for (const r of chart.rowRuns) if (r) lu = Math.max(lu, shown(r).reduce((s, v) => s + (v > 9 ? 1.05 : 0.72), 0.35));
+    for (const r of chart.colRuns) if (r) tu = Math.max(tu, shown(r).length * 0.7 + 0.3);
   }
   const top = 46, skeinH = 70;
   const hintH = hint.classList.contains("hidden") ? 0 : hint.offsetHeight + 8;
-  const availW = W - 16, availH = H - top - skeinH - hintH - 26;
-  ring = 13;
-  const pad = 0.6, extra = 2 * ring + 2 * 10 + 12;
+  const availW = W - 8, availH = H - top - skeinH - hintH - 26;
+  ring = W < 500 ? 10 : 13;
+  const pad = W < 500 ? 0.4 : 0.6, m = W < 500 ? 6 : 10, extra = 2 * ring + 2 * m + 4;
   cs = Math.floor(Math.min((availW - extra) / (w + lu + 2 * pad), (availH - extra) / (h + tu + 2 * pad), 46));
   cs = Math.max(cs, 8);
-  ring = Math.max(9, Math.min(15, Math.round(cs * 0.6)));
+  ring = Math.max(W < 500 ? 8 : 9, Math.min(15, Math.round(cs * 0.6)));
   clueL = lu * cs; clueT = tu * cs;
-  const fw = (w + 2 * pad) * cs + clueL + 20, fh = (h + 2 * pad) * cs + clueT + 20;
+  const fw = (w + 2 * pad) * cs + clueL + 2 * m, fh = (h + 2 * pad) * cs + clueT + 2 * m;
   const fx = Math.round((W - fw) / 2), blockH = fh + ring * 3.6 + 12 + skeinH + hintH;
   const fy = Math.round(top + ring * 2.6 + Math.max(0, (H - top - 10 - blockH) * 0.45));
-  fab = { x: fx, y: fy, w: fw, h: fh, r: Math.min(fw, fh) * 0.15 };
-  gx = Math.round(fx + 10 + pad * cs + clueL); gy = Math.round(fy + 10 + pad * cs + clueT);
+  fab = { x: fx, y: fy, w: fw, h: fh, r: Math.min(fw, fh) * 0.11 };
+  gx = Math.round(fx + m + pad * cs + clueL); gy = Math.round(fy + m + pad * cs + clueT);
   font = Math.max(9, Math.round(cs * 0.5));
   // skeins below the hoop, and the unpicker at the end
   skeinY = fy + fh + ring + 12;
@@ -1169,6 +1169,7 @@ function drawFolds() {
             ctx.moveTo(gx + w * cs + t * 1.6, my - t / 2); ctx.lineTo(gx + w * cs + t * 1.6, my + t / 2); ctx.lineTo(gx + w * cs + t * 0.8, my); }
   ctx.fill(); ctx.globalAlpha = a;
 }
+const shown = r => (r.length ? r : [0]);   // a line with none of the thread reads 0
 function drawCounts() {
   const { w, h } = pat, a = ctx.globalAlpha, hex = THREAD[pat.threads[chart.clue]];
   ctx.font = font + "px system-ui, -apple-system, 'Segoe UI', sans-serif";
@@ -1176,7 +1177,8 @@ function drawCounts() {
   const tone = s => { ctx.globalAlpha = a * (s === 1 ? 0.38 : 0.95); ctx.fillStyle = s === 2 ? MISTAKE : INK; };
   const band = (x, y, bw, bh) => { ctx.globalAlpha = a * 0.22; ctx.fillStyle = MISTAKE; ctx.fillRect(x, y, bw, bh); };
   for (let y = 0; y < h; y++) {
-    const r = chart.rowRuns[y]; if (!r) continue;
+    if (!chart.rowRuns[y]) continue;
+    const r = shown(chart.rowRuns[y]);
     const s = lineState.rows[y], cy = gy + (y + 0.5) * cs;
     if (s === 2) band(gx - clueL, gy + y * cs + 1, clueL - 2, cs - 2);
     tone(s); ctx.textAlign = "right";
@@ -1185,7 +1187,8 @@ function drawCounts() {
   }
   ctx.textAlign = "center";
   for (let x = 0; x < w; x++) {
-    const r = chart.colRuns[x]; if (!r) continue;
+    if (!chart.colRuns[x]) continue;
+    const r = shown(chart.colRuns[x]);
     const s = lineState.cols[x], cx = gx + (x + 0.5) * cs;
     if (s === 2) band(gx + x * cs + 1, gy - clueT, cs - 2, clueT - 2);
     tone(s);
