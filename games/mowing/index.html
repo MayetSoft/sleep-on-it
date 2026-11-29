@@ -10,6 +10,7 @@
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="icon" href="../../icon-192.png">
 <link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
 <style>
   html, body { margin: 0; height: 100%; background: #1e2a36; overflow: hidden;
     touch-action: none; -webkit-user-select: none; user-select: none;
@@ -17,7 +18,7 @@
   canvas { position: fixed; inset: 0; display: block; touch-action: none; }
   button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
     color: #e6eef0; background: #253545; border: 1px solid #5b7689; border-radius: 6px;
-    width: 104px; padding: 14px 0; cursor: pointer; }
+    width: 112px; padding: 14px 0; cursor: pointer; }
   button:active { background: #1b2734; }
   button:focus-visible { outline: 2px solid #e6eef0; outline-offset: 3px; }
   #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px;
@@ -28,7 +29,7 @@
     letter-spacing: .08em; color: #b3c4cf; }
   #speed { position: fixed; width: auto; min-width: 52px; height: 44px; padding: 0 14px; font-size: 13px; }
   #hint { position: fixed; left: 0; right: 0; text-align: center; font: 13px/1.7 ui-monospace, Menlo, Consolas, monospace;
-    letter-spacing: .05em; color: #9db2bf; pointer-events: none; }
+    letter-spacing: .02em; color: #9db2bf; pointer-events: none; }
   #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; }
   #end button { pointer-events: auto; }
   .hidden { display: none !important; }
@@ -36,29 +37,558 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<a id="home" href="../../index.html">‹ all games</a>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
 <div id="lvl"></div>
 <button id="speed">1×</button>
 <div id="hint"></div>
 <div id="end" class="hidden"><button id="next">next</button></div>
 <script>
 "use strict";
-// ---------- settings ----------
+// ===== generator: everything that builds a level, with no page around it =====
 const TOTAL = 250;
+const CHAPTER = 5;                 // levels in one place and season
+const PLACES = ["garden", "front", "pond", "orchard", "church", "park", "hill", "pitch"];
+const SEASONS = ["spring", "summer", "evening", "autumn"];
+
+// ---------- seeded random ----------
+let seed = 0;
+function rnd() { // mulberry32
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+function seedFor(n) {            // a fixed scramble of the level number
+  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+
+// level n: its place, season and rhythm. Five levels share a place and a season;
+// the fifth is special, a tiny lawn with a tight route or a big relaxed field, in turn.
+// The first eight places each bring one new thing; after that they come back mixed.
+function levelPlan(n) {
+  const c = Math.floor((n - 1) / CHAPTER), pos = (n - 1) % CHAPTER;
+  return {
+    n, c, pos, t: (n - 1) / (TOTAL - 1),
+    place: c < 8 ? PLACES[c] : PLACES[(c * 3) % 8],
+    season: SEASONS[(c + Math.floor(c / 8)) % 4],
+    special: pos === CHAPTER - 1 ? (c % 2 ? "big" : "tiny") : null,
+  };
+}
+
+// ---------- the garden ----------
+// kind: 0 lawn, 1 hard ground the mower crosses without cutting (slab, path, stones, gate, steps), 2 something in the way
+let COLS, ROWS, kind, hard, objId, objects, SLAB_CELL, slabChoices, LAWN, R, RW, RC, SOL, startFace;
+let longG, target, sprinklers, tone, PL, F, meta;
+const isLawn = i => kind[i] === 0;
+const drivable = i => i >= 0 && kind[i] !== 2;
+const XY = (x, y) => y * COLS + x;
+function nbrs(i) {
+  const x = i % COLS, y = (i / COLS) | 0, out = [];
+  if (x + 1 < COLS) out.push(i + 1); if (x > 0) out.push(i - 1);
+  if (y + 1 < ROWS) out.push(i + COLS); if (y > 0) out.push(i - COLS);
+  return out;
+}
+const adjacent = (a, b) => { const dx = Math.abs(a % COLS - b % COLS), dy = Math.abs(((a / COLS) | 0) - ((b / COLS) | 0)); return dx + dy === 1; };
+const dirOf = (a, b) => b === a + 1 ? 0 : b === a - 1 ? 2 : b > a ? 1 : 3;   // 0 right, 1 down, 2 left, 3 up
+const shadeOf = d => (d === 0 || d === 1) ? 1 : 0;                          // 1 light stripe (mown right or down), 0 dark
+
+// a covering walk from the start over every lawn cell, each lawn cell once; it may cross hard ground, each square once.
+// Depth first, fewest exits first, with pruning; on a pattern level each lawn square is entered in its marked shade.
+function coverWalk(start, budget) {
+  const n = COLS * ROWS, vis = new Uint8Array(n), nb = [];
+  let left = 0;
+  for (let i = 0; i < n; i++) { nb[i] = kind[i] === 2 ? [] : nbrs(i).filter(drivable); if (isLawn(i)) left++; }
+  vis[start] = 1;
+  const path = [start], q = new Int32Array(n), seen = new Uint8Array(n);
+  let best = [start], bestLawn = 0, done = 0, nodes = 0, aborted = false;
+  const deg = u => { let d = 0; for (const v of nb[u]) if (!vis[v]) d++; return d; };
+  const fits = (from, v) => !target || target[v] < 0 || shadeOf(dirOf(from, v)) === target[v];
+  function ok(head) {
+    if (left === 0) return true;
+    let ends = 0;
+    for (let u = 0; u < n; u++) {
+      if (!isLawn(u) || vis[u]) continue;
+      const d = deg(u), adj = nb[head].includes(u);
+      if (d === 0) { if (!adj || left > 1) return false; }
+      else if (d === 1 && !adj && ++ends > 1) return false;
+      if (target && target[u] >= 0 && !(adj && fits(head, u)) && !nb[u].some(w => !vis[w] && fits(w, u))) return false;
+    }
+    seen.fill(0); let h = 0, t = 0, got = 0;
+    for (const v of nb[head]) if (!vis[v]) { seen[v] = 1; q[t++] = v; }
+    while (h < t) { const u = q[h++]; if (isLawn(u)) got++; for (const v of nb[u]) if (!vis[v] && !seen[v]) { seen[v] = 1; q[t++] = v; } }
+    return got === left;
+  }
+  function dfs(head) {
+    if (left === 0) return true;
+    if (++nodes > budget) { aborted = true; return false; }
+    const cand = nb[head].filter(v => !vis[v] && fits(head, v))
+      .map(v => [v, deg(v) + rnd() * 0.9 + (isLawn(v) ? 0 : 1.5)]).sort((a, b) => a[1] - b[1]);
+    for (const [v] of cand) {
+      const lawn = isLawn(v);
+      vis[v] = 1; if (lawn) { left--; done++; } path.push(v);
+      if (lawn && done > bestLawn) { bestLawn = done; best = path.slice(); }
+      if (ok(v) && dfs(v)) return true;
+      vis[v] = 0; if (lawn) { left++; done--; } path.pop();
+      if (aborted) return false;
+    }
+    return false;
+  }
+  const full = start >= 0 && dfs(start);
+  return { walk: full ? path.slice() : best, lawn: full ? done : bestLawn };
+}
+
+// ---------- building blocks ----------
+function blank(cols, rows) {
+  COLS = cols; ROWS = rows;
+  const n = cols * rows;
+  kind = new Int8Array(n); objId = new Int16Array(n).fill(-1); objects = []; hard = new Array(n).fill(null);
+  target = null; slabChoices = null; meta = {};
+}
+function addObj(type, cells, extra) {
+  const id = objects.length; objects.push(Object.assign({ type, cells }, extra || {}));
+  for (const i of cells) { kind[i] = 2; objId[i] = id; hard[i] = null; }
+  return id;
+}
+function dropObj() { const o = objects.pop(); for (const i of o.cells) { kind[i] = 0; objId[i] = -1; } }
+function setHard(i, type) { kind[i] = 1; hard[i] = type; objId[i] = -1; }
+const lawnCount = () => { let k = 0; for (let i = 0; i < COLS * ROWS; i++) if (isLawn(i)) k++; return k; };
+
+// a building of w x h squares in a corner; the mower starts on a slab beside it
+function cornerBuilding(type, w, h, corner) {
+  if (corner === undefined) corner = ri(0, 3);
+  const x0 = corner & 1 ? COLS - w : 0, y0 = corner & 2 ? ROWS - h : 0, cells = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cells.push(XY(x0 + x, y0 + y));
+  addObj(type, cells, { x0, y0, w, h, corner });
+  const around = [];
+  for (const i of cells) for (const v of nbrs(i)) if (kind[v] === 0 && !around.includes(v)) around.push(v);
+  slabChoices = around;
+  SLAB_CELL = around[ri(0, around.length - 1)];
+  setHard(SLAB_CELL, "slab");
+  return corner;
+}
+// a line across the lawn (a hedge, a wall, a terrace) with `gates` ways through it
+function wallRow(y, type, gateType, gates) {
+  const ok = [];
+  for (let x = 0; x < COLS; x++) {
+    const i = XY(x, y);
+    if (kind[i] === 0 && (y === 0 || kind[i - COLS] !== 2) && (y === ROWS - 1 || kind[i + COLS] !== 2)) ok.push(x);
+  }
+  if (!ok.length) return false;
+  const gx = [];
+  for (let k = 0; k < gates && ok.length; k++) {
+    const far = ok.filter(x => gx.every(g => Math.abs(g - x) >= 3));
+    if (!far.length) break;
+    gx.push(far[ri(0, far.length - 1)]);
+  }
+  const cells = [];
+  for (let x = 0; x < COLS; x++) { const i = XY(x, y); if (kind[i] === 0 && !gx.includes(x)) cells.push(i); }
+  addObj(type, cells);
+  for (const x of gx) setHard(XY(x, y), gateType);
+  return true;
+}
+
+const SHAPES = {
+  pond: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]],
+    [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 2]], [[0, 0], [1, 0], [0, 1]], [[0, 0], [1, 0], [1, 1]]],
+  bed: [[[0, 0], [1, 0]], [[0, 0], [0, 1]], [[0, 0], [1, 0], [2, 0]], [[0, 0], [0, 1], [0, 2]]],
+  tree: [[[0, 0]]], bench: [[[0, 0]]], grave: [[[0, 0]]], yew: [[[0, 0]]],
+};
+// trees, flower beds, small ponds...; lanes one cell wide between them are mostly left out
+function scatter(want, weights) {
+  const n = COLS * ROWS, types = Object.keys(weights).filter(k => weights[k] > 0);
+  if (!types.length) return;
+  const total = types.reduce((s, k) => s + weights[k], 0);
+  const blocked = (x, y) => x < 0 || y < 0 || x >= COLS || y >= ROWS || kind[y * COLS + x] === 2;
+  const corridors = () => { let k = 0; for (let i = 0; i < n; i++) if (kind[i] === 0) {
+    const x = i % COLS, y = (i / COLS) | 0;
+    if ((blocked(x - 1, y) && blocked(x + 1, y)) || (blocked(x, y - 1) && blocked(x, y + 1))) k++; } return k; };
+  let tries = 0, pond = objects.some(o => o.type === "pond");
+  while (want > 0 && tries++ < 300) {
+    let r = rnd() * total, type = types[0];
+    for (const k of types) { if ((r -= weights[k]) < 0) { type = k; break; } }
+    if (type === "pond" && (pond || n < 30 || want < 3)) type = "tree";
+    if (type === "bed" && want < 2) type = types.includes("tree") ? "tree" : type;
+    const shapes = SHAPES[type], sh = shapes[ri(0, shapes.length - 1)];
+    const x0 = ri(0, COLS - 1), y0 = ri(0, ROWS - 1), cells = [];
+    let fit = true;
+    for (const [dx, dy] of sh) {
+      const x = x0 + dx, y = y0 + dy;
+      if (x >= COLS || y >= ROWS || kind[y * COLS + x] !== 0) { fit = false; break; }
+      cells.push(y * COLS + x);
+    }
+    if (!fit) continue;
+    if (cells.some(i => nbrs(i).some(v => kind[v] === 1 && hard[v] !== "path" && hard[v] !== "gravel"))) continue;  // keep gates, steps and stones clear
+    if (cells.some(i => nbrs(i).some(v => kind[v] === 2 && objects[objId[v]].type !== type) && rnd() < 0.7)) continue; // keep things spaced
+    const before = corridors();
+    addObj(type, cells);
+    if (!nbrs(SLAB_CELL).some(isLawn) || (corridors() > before && rnd() < 0.9)) { dropObj(); continue; }
+    if (type === "pond") pond = true;
+    want -= cells.length;
+  }
+}
+
+// ---------- the places ----------
+const BUILD = {
+  garden() {
+    const corner = cornerBuilding("shed", 2, 2);
+    if (F.gate) {                      // a hedge across the lawn, with a gate in it
+      const sy = (SLAB_CELL / COLS) | 0, ys = [];
+      for (let y = 2; y <= ROWS - 3; y++) if (Math.abs(y - sy) > 1 && !(corner & 2 ? y >= ROWS - 2 : y <= 1)) ys.push(y);
+      if (!ys.length || !wallRow(ys[ri(0, ys.length - 1)], "hedge", "gate", 1)) return false;
+    }
+    if (F.stones) {                    // stepping stones, every other square along a line
+      const vert = rnd() < 0.5, len = vert ? ROWS : COLS, at = ri(1, (vert ? COLS : ROWS) - 2);
+      let k = 0;
+      for (let s = ri(0, 1); s < len; s += 2) {
+        const i = vert ? XY(at, s) : XY(s, at);
+        if (kind[i] === 0 && rnd() < 0.85) { setHard(i, "stone"); k++; }
+      }
+      if (k < 2) return false;
+    }
+    scatter(this.want, { tree: 1, bed: F.beds ? 2 : 0, pond: F.beds ? 1 : 0 });
+    return true;
+  },
+  front() {                            // the house along the top, a path from its door to the garden gate
+    const hc = []; for (let x = 0; x < COLS; x++) hc.push(XY(x, 0));
+    addObj("house", hc, { x0: 0, y0: 0, w: COLS, h: 1 });
+    const px = ri(1, COLS - 2);
+    SLAB_CELL = XY(px, 1); setHard(SLAB_CELL, "slab");
+    const stones = PL.n >= 8 && rnd() < 0.35, cells = [];
+    let x = px, y = 1, side = 0;
+    if (ROWS >= 7 && rnd() < 0.45) {   // down, then off to one side
+      const by = ri(3, ROWS - 2); side = rnd() < 0.5 ? -1 : 1;
+      for (y = 2; y <= by; y++) cells.push(XY(x, y));
+      y = by; for (x = px + side; x >= 0 && x < COLS; x += side) cells.push(XY(x, y));
+    } else for (y = 2; y < ROWS; y++) cells.push(XY(x, y));
+    cells.forEach((i, k) => { if (!stones) setHard(i, "path"); else if (k % 2 === 1 || k === cells.length - 1) setHard(i, "stone"); });
+    const end = cells[cells.length - 1];
+    meta.gate = { x: end % COLS, y: (end / COLS) | 0, side: side < 0 ? 2 : side > 0 ? 0 : 1 };
+    if (F.beds) {                      // flowers along the house
+      for (const s of [-1, 1]) if (rnd() < 0.6) {
+        const len = ri(1, 3), x0 = s < 0 ? px - 1 - len : px + 2;
+        const bc = []; for (let k = 0; k < len; k++) { const xx = x0 + k; if (xx >= 0 && xx < COLS && kind[XY(xx, 1)] === 0 && Math.abs(xx - px) > 1) bc.push(XY(xx, 1)); }
+        if (bc.length) addObj("bed", bc);
+      }
+    }
+    scatter(Math.round(this.want * 0.6), { tree: 1, bed: F.beds ? 1 : 0 });
+    return true;
+  },
+  pond() {                             // a big pond with lawn all round, and stepping stones across
+    const corner = cornerBuilding("shed", 2, 2);
+    const pw = Math.max(2, COLS - 2 - ri(0, 1)), ph = Math.max(2, ROWS - 3 - ri(0, 2));
+    if (pw > COLS - 2 || ph > ROWS - 2) return false;
+    const x0 = ri(1, COLS - 1 - pw), y0 = ri(1, ROWS - 1 - ph), round = pw >= 3 && ph >= 3, cells = [];
+    for (let y = y0; y < y0 + ph; y++) for (let x = x0; x < x0 + pw; x++) {
+      if (round && (x === x0 || x === x0 + pw - 1) && (y === y0 || y === y0 + ph - 1)) continue;
+      const i = XY(x, y); if (kind[i] !== 0) return false; cells.push(i);
+    }
+    addObj("pond", cells, { big: true });
+    if ((pw >= 3 || ph >= 3) && (PL.c === 2 || rnd() < 0.8)) {
+      const across = ph >= pw ? rnd() < 0.7 : rnd() < 0.3;     // stones from side to side, or top to bottom
+      if (across) { const y = ri(y0 + 1, y0 + ph - 2 >= y0 + 1 ? y0 + ph - 2 : y0 + 1); for (let x = x0; x < x0 + pw; x++) setHard(XY(x, y), "wstone"); }
+      else { const x = ri(x0 + 1, x0 + pw - 2 >= x0 + 1 ? x0 + pw - 2 : x0 + 1); for (let y = y0; y < y0 + ph; y++) setHard(XY(x, y), "wstone"); }
+      objects[objects.length - 1].cells = cells.filter(i => kind[i] === 2);
+    }
+    void corner;
+    scatter(Math.round(this.want * 0.3), { tree: 1, bed: F.beds ? 1 : 0 });
+    return true;
+  },
+  orchard() {                          // fruit trees in rows, two squares apart
+    cornerBuilding("shed", 2, 2);
+    const sx = ri(0, 2), sy = ri(0, 2), stagger = rnd() < 0.5;
+    meta.fruit = ri(0, 3);
+    for (let y = sy, r = 0; y < ROWS; y += 3, r++) for (let x = sx + (stagger && r % 2 ? 1 : 0); x < COLS; x += 3) {
+      const i = XY(x, y);
+      if (kind[i] === 0 && !adjacent(i, SLAB_CELL) && rnd() < 0.85) addObj("tree", [i], { fruit: meta.fruit });
+    }
+    return true;
+  },
+  church() {                           // the church in a corner, gravestones, and a wall with a lych-gate
+    const wide = COLS >= 5 && rnd() < 0.5;
+    cornerBuilding("church", wide ? 3 : 2, wide ? 2 : 3);
+    const sy = (SLAB_CELL / COLS) | 0, ys = [];
+    for (let y = 2; y <= ROWS - 3; y++) if (y !== sy) ys.push(y);
+    if (!ys.length || !wallRow(ys[ri(0, ys.length - 1)], "wall", "gate", COLS >= 7 && rnd() < 0.3 ? 2 : 1)) return false;
+    const gx0 = ri(0, 2), gy0 = ri(0, 2);
+    for (let y = gy0, r = 0; y < ROWS; y += 3, r++) for (let x = gx0 + (r % 2); x < COLS; x += 3) {
+      const i = XY(x, y);
+      if (kind[i] !== 0 || nbrs(i).some(v => kind[v] === 1) || rnd() < 0.3) continue;
+      addObj("grave", [i]);
+    }
+    if (rnd() < 0.6) scatter(1, { yew: 1 });
+    return true;
+  },
+  park() {                             // a bandstand, gravel paths to it from the gates, trees and benches
+    const bs = COLS >= 7 && ROWS >= 10 ? 3 : 2;
+    const bx = Math.max(1, Math.min(COLS - bs - 1, ((COLS - bs) >> 1) + ri(-1, 1)));
+    const by = Math.max(1, Math.min(ROWS - bs - 1, ((ROWS - bs) >> 1) + ri(-1, 1)));
+    const bc = []; for (let y = by; y < by + bs; y++) for (let x = bx; x < bx + bs; x++) bc.push(XY(x, y));
+    addObj("bandstand", bc, { x0: bx, y0: by, w: bs, h: bs });
+    const dirs = [0, 1, 2, 3].sort(() => rnd() - 0.5), np = PL.special === "tiny" ? 1 : ri(1, 2);
+    meta.gates = [];
+    for (let k = 0; k < np; k++) {
+      const d = dirs[k], mid = ri(0, bs - 1), line = [];
+      let x = d === 0 ? bx + bs : d === 2 ? bx - 1 : bx + mid, y = d === 1 ? by + bs : d === 3 ? by - 1 : by + mid;
+      const dx = d === 0 ? 1 : d === 2 ? -1 : 0, dy = d === 1 ? 1 : d === 3 ? -1 : 0;
+      for (; x >= 0 && y >= 0 && x < COLS && y < ROWS; x += dx, y += dy) line.push(XY(x, y));
+      for (const i of line) setHard(i, "gravel");
+      const end = line[line.length - 1];
+      meta.gates.push({ x: end % COLS, y: (end / COLS) | 0, side: d });
+      if (k === 0) SLAB_CELL = end;
+    }
+    if (rnd() < 0.7) {                  // a bench beside a path
+      const opts = []; for (let i = 0; i < COLS * ROWS; i++) if (kind[i] === 0 && nbrs(i).some(v => hard[v] === "gravel") && !adjacent(i, SLAB_CELL)) opts.push(i);
+      if (opts.length) addObj("bench", [opts[ri(0, opts.length - 1)]]);
+    }
+    scatter(Math.round(this.want * 0.7), { tree: 2, bed: F.beds ? 1 : 0 });
+    return true;
+  },
+  hill() {                             // terraces held up by stone walls, steps between them, the shed at the bottom
+    cornerBuilding("shed", 2, 2, 2 + ri(0, 1));
+    const walls = [];
+    for (let y = ROWS - 1 - ri(3, 4); y >= 2; y -= ri(3, PL.special === "big" ? 5 : 4)) walls.push(y);
+    if (!walls.length) return false;
+    for (const y of walls) if (!wallRow(y, "terrace", "step", COLS >= 7 && rnd() < 0.4 ? 2 : 1)) return false;
+    meta.walls = walls;
+    scatter(Math.round(this.want * 0.4), { bed: F.beds ? 1 : 0, tree: 1 });
+    return true;
+  },
+  pitch() {                            // a sports field: stripes to mow in a set design
+    cornerBuilding("club", 2, 2);
+    return true;
+  },
+};
+const FILLER = { garden: "tree", front: "bed", pond: "bed", orchard: "tree", church: "grave", park: "tree", hill: "bed", pitch: null };
+
+// the marked design on a sports field: light and dark squares, as mown right/down or left/up
+function setDesign() {
+  const n = COLS * ROWS, kinds = PL.c < 13 ? ["rows", "cols"] : ["rows", "cols", "checker", "checker"];
+  const d = kinds[ri(0, kinds.length - 1)], k = ri(2, 3), flip = ri(0, 1);
+  target = new Int8Array(n).fill(-1);
+  meta.design = d;
+  for (let i = 0; i < n; i++) {
+    if (!isLawn(i)) continue;
+    const x = i % COLS, y = (i / COLS) | 0;
+    if (x < 1 || y < 1 || x > COLS - 2 || y > ROWS - 2) continue;     // the edge all round is free, for turning
+    let v;
+    if (d === "rows") v = y % 2;
+    else if (d === "cols") v = x % 2;
+    else v = ((Math.floor((x - 1) / k) + Math.floor((y - 1) / k)) % 2) ? x % 2 : y % 2;
+    target[i] = v ^ flip;
+  }
+}
+
+// lawn squares with one way in, a balanced checkerboard, one piece of lawn, then the route
+function finish(filler, budget) {
+  const n = COLS * ROWS;
+  const pockets = () => { const a = []; for (let i = 0; i < n; i++) if (isLawn(i) && nbrs(i).filter(drivable).length <= 1) a.push(i); return a; };
+  for (let fix = 0; ; fix++) {
+    const pk = pockets();
+    if (pk.length <= 1) break;
+    if (fix >= 4 || !filler) return null;
+    addObj(filler, [pk[ri(0, pk.length - 1)]]);
+  }
+  let onlySlab = true; for (let i = 0; i < n; i++) if (kind[i] === 1 && i !== SLAB_CELL) onlySlab = false;
+  if (onlySlab) {
+    // a route that visits each square once alternates the two checkerboard colours: pick the slab, or add a tree, to balance them
+    const colour = i => ((i % COLS) + ((i / COLS) | 0)) & 1;
+    const balanced = s => { let a = 0, b = 0; for (let i = 0; i < n; i++) if (isLawn(i) || i === s) { if (i === s) continue; (colour(i) === colour(s) ? b++ : a++); } return a === b || a === b + 1; };
+    if (!balanced(SLAB_CELL) && slabChoices) {
+      kind[SLAB_CELL] = 0; hard[SLAB_CELL] = null;
+      const good = slabChoices.filter(s => kind[s] === 0 && balanced(s));
+      if (good.length) SLAB_CELL = good[ri(0, good.length - 1)];
+      setHard(SLAB_CELL, "slab");
+    }
+    const sc = colour(SLAB_CELL);
+    for (let fix = 0; ; fix++) {
+      const away = [], same = [];
+      for (let i = 0; i < n; i++) if (isLawn(i)) (colour(i) === sc ? same : away).push(i);
+      let pool = null;
+      if (away.length > same.length + 1) pool = away; else if (same.length > away.length) pool = same;
+      if (!pool) break;
+      if (fix >= 3 || !filler) return null;
+      const ok = pool.filter(i => !adjacent(i, SLAB_CELL) || nbrs(SLAB_CELL).filter(isLawn).length > 1);
+      if (!ok.length) return null;
+      addObj(filler, [ok[ri(0, ok.length - 1)]]);
+    }
+  }
+  const count = lawnCount();
+  if (pockets().length > 1 || !nbrs(SLAB_CELL).some(drivable) || count < 6) return null;
+  { // all the lawn in one piece, reached from the slab
+    const seen = new Uint8Array(n), q = [SLAB_CELL]; seen[SLAB_CELL] = 1; let got = 0;
+    while (q.length) { const u = q.pop(); for (const v of nbrs(u)) if (drivable(v) && !seen[v]) { seen[v] = 1; if (isLawn(v)) got++; q.push(v); } }
+    if (got !== count) return null;
+  }
+  let best = { walk: [], lawn: -1 };
+  const allowed = filler ? Math.max(2, Math.round(count * 0.05)) : 0;
+  for (let run = 0; run < 4 && best.lawn < count; run++) {   // a few short searches beat one long one
+    const w = coverWalk(SLAB_CELL, budget);
+    if (w.lawn > best.lawn) best = w;
+    if (run >= 1 && count - best.lawn > allowed) break;      // far from it: try another layout instead
+  }
+  const missed = count - best.lawn;
+  let walk = best.walk;
+  if (missed > 0) {   // a few squares the walk left out become trees or flower beds, if they are few and small
+    if (missed > allowed) return null;
+    while (walk.length > 1 && !isLawn(walk[walk.length - 1])) walk = walk.slice(0, -1);
+    const on = new Uint8Array(n); for (const i of walk) on[i] = 1;
+    const done = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      if (!isLawn(i) || on[i] || done[i]) continue;
+      const comp = [i]; done[i] = 1;
+      for (let k = 0; k < comp.length; k++) for (const v of nbrs(comp[k])) if (isLawn(v) && !on[v] && !done[v]) { done[v] = 1; comp.push(v); }
+      if (comp.length > 3) return null;
+      addObj(comp.length === 1 || filler === "grave" ? filler : "bed", comp);
+    }
+    if (lawnCount() < 6) return null;
+  }
+  return walk;
+}
+
+function sizeFor(pl, hardRun) {
+  const t = pl.t, big = pl.special === "big", tiny = pl.special === "tiny";
+  let cols = Math.min(8, 4 + Math.floor(4.4 * Math.pow(t, 0.7) + rnd() * 0.7) + (hardRun ? 1 : 0));
+  let rows = Math.min(12, cols + 1 + ri(0, 1));
+  if (big) { cols = ri(7, 8); rows = ri(10, 12); }
+  const min = { garden: [4, 5], front: [4, 5], pond: [5, 6], orchard: [5, 6], church: [4, 7], park: [5, 6], hill: [4, 7], pitch: [5, 7] }[pl.place];
+  if (tiny) { cols = min[0]; rows = min[1] + ri(0, 1); }
+  return [Math.max(cols, min[0]), Math.max(rows, min[1])];
+}
+
+function genLevel(n) {
+  seed = seedFor(n);
+  PL = levelPlan(n);
+  const later = PL.c >= 8, place = PL.place, big = PL.special === "big", tiny = PL.special === "tiny";
+  const want0 = {
+    beds: n >= 3,
+    stones: place === "garden" && later && rnd() < 0.4,
+    gate: place === "garden" && later && rnd() < 0.35,
+    sprinkler: PL.c === 5 || (later && !big && rnd() < 0.3),
+    long: PL.c === 3 || (later && place !== "pitch" && !tiny && rnd() < 0.3),
+  };
+  const t = PL.t, hardRun = !PL.special && PL.pos === 2 && n > 10 && rnd() < 0.5;   // now and then one a little bigger
+  let walk = null, attempt = 0;
+  for (; !walk; attempt++) {
+    F = Object.assign({}, want0);
+    if (attempt >= 30) F.sprinkler = PL.c === 5 && attempt < 60;
+    if (attempt >= 60) F.stones = F.gate = false;
+    const fallback = attempt >= 90;                            // a plain back garden, which always works out
+    const [cols, rows] = sizeFor(PL, hardRun);
+    blank(cols, rows);
+    let frac = 0.03 + 0.13 * Math.pow(t, 0.8);
+    if (big) frac *= 0.4; if (tiny) frac += 0.06;
+    const want = attempt >= 40 ? 0 : Math.round((cols * rows - 5) * frac * (attempt < 20 ? 1 : 0.5) + rnd() * 0.8);
+    const build = BUILD[fallback ? "garden" : place];
+    if (!build.call({ want }, PL)) continue;
+    if (place === "pitch" && !fallback) setDesign();
+    walk = finish(fallback ? "tree" : FILLER[place], place === "pitch" ? 6000 : 2500);
+    if (!walk) continue;
+    // long grass: the last squares of the route, driven over again on the way back
+    longG = new Uint8Array(cols * rows);
+    let route = walk;
+    if (F.long) {
+      const len = Math.min(walk.length - 2, ri(3, 4 + Math.round(5 * t)) + (big ? 3 : 0));
+      const back = walk.slice(walk.length - 1 - len, walk.length - 1).reverse();
+      for (const i of back) if (isLawn(i)) longG[i] = 1;
+      route = walk.concat(back);
+    }
+    // the route sets how soon the grass grows back: just enough, plus some room for detours
+    const S = route.length - 1, lastAt = new Int32Array(cols * rows).fill(-1);
+    route.forEach((c, k) => { if (k > 0) lastAt[c] = k; });
+    LAWN = []; for (let i = 0; i < cols * rows; i++) if (isLawn(i)) LAWN.push(i);
+    let first = S; for (const i of LAWN) first = Math.min(first, lastAt[i]);
+    const slack = tiny ? 0 : big ? 0.55 : (0.5 - 0.44 * Math.pow(t, 0.6)) * (hardRun ? 0.4 : 1) + (PL.c < 8 && PL.pos === 0 && n > 5 ? 0.15 : 0);
+    R = (S - first + 1) + Math.round(LAWN.length * slack);
+    RC = new Int16Array(cols * rows).fill(R);
+    // sprinklers: set in the lawn where the route passes late; the grass around grows back sooner
+    sprinklers = []; RW = 0;
+    if (F.sprinkler) {
+      const wetOf = (vx, vy) => { const a = [];
+        for (let dy = -2; dy <= 1; dy++) for (let dx = -2; dx <= 1; dx++) {
+          if ((dx === -2 || dx === 1) && (dy === -2 || dy === 1)) continue;
+          const x = vx + dx, y = vy + dy; if (x >= 0 && y >= 0 && x < cols && y < rows && isLawn(XY(x, y))) a.push(XY(x, y)); }
+        return a; };
+      const many = later && !tiny && LAWN.length >= 40 && rnd() < 0.4 ? 2 : 1, taken = new Uint8Array(cols * rows);
+      let span = 0;
+      for (let s = 0; s < many; s++) {
+        let pick = null;
+        for (let vy = 1; vy < rows; vy++) for (let vx = 1; vx < cols; vx++) {
+          if (![XY(vx - 1, vy - 1), XY(vx, vy - 1), XY(vx - 1, vy), XY(vx, vy)].every(isLawn)) continue;
+          const wet = wetOf(vx, vy);
+          if (wet.length < 8 || wet.some(i => taken[i])) continue;
+          let lo = S; for (const i of wet) lo = Math.min(lo, lastAt[i]);
+          const sp = S - lo + 1, score = sp + rnd() * 3;
+          if (!pick || score < pick.score) pick = { vx, vy, wet, sp, score };
+        }
+        if (!pick) break;
+        sprinklers.push({ x: pick.vx, y: pick.vy, wet: pick.wet });
+        for (const i of pick.wet) taken[i] = 1;
+        span = Math.max(span, pick.sp);
+      }
+      RW = span + (tiny ? 0 : Math.max(1, Math.round(4 - 3 * t)));
+      if (!sprinklers.length || RW > R - 4) {
+        if (PL.c === 5 && attempt < 60) { walk = null; continue; }
+        sprinklers = []; RW = 0; F.sprinkler = false;
+      }
+      for (const s of sprinklers) for (const i of s.wet) RC[i] = RW;
+    }
+    F.long = F.long && LAWN.some(i => longG[i]);
+    SOL = route;
+  }
+  // terraces: a little lighter towards the top of the hill; damp grass by the sprinklers
+  tone = new Array(COLS * ROWS).fill(null);
+  if (meta.walls) for (let i = 0; i < COLS * ROWS; i++) {
+    const y = (i / COLS) | 0, above = meta.walls.filter(w => w < y).length, f = 1.06 - 0.06 * above;
+    tone[i] = [f, f, f * 0.98];
+  }
+  for (const s of sprinklers) for (const i of s.wet) { const b = tone[i] || [1, 1, 1]; tone[i] = [b[0] * 0.84, b[1] * 0.96, b[2] * 1.16]; }
+  const ways = nbrs(SLAB_CELL).filter(drivable), w1 = SOL[1];
+  startFace = dirOf(SLAB_CELL, ways.includes(w1) ? w1 : ways[0]);
+  return attempt;
+}
+// ===== end generator =====
+
+// ---------- settings ----------
 const SPEED = 2.2;            // mower pace, in cells per second
 const P = 10, B = 4;          // picture pixels per lawn cell, pixels of hedge around the lawn
 const BG = "#1e2a36";
+const tr = (en, fr) => (window.sleepLang ? sleepLang.tr(en, fr) : en);
 
-// colours (rgb arrays for the pixel picture)
-const TALL_A = [44, 104, 52], TALL_B = [40, 96, 48], TUFT_L = [74, 142, 68], TUFT_D = [30, 80, 40];
-const CUT_L = [152, 208, 106], CUT_L2 = [142, 199, 98], CUT_D = [100, 162, 76], CUT_D2 = [93, 153, 70];
-const HEDGE = [30, 72, 45], HEDGE_L = [44, 96, 58], HEDGE_D = [20, 50, 32];
-const TREE = [30, 80, 52], TREE_L = [70, 138, 84], TREE_D = [14, 40, 28], APPLE = [222, 82, 66];
+// colours (rgb arrays for the pixel picture); the grass, hedges and trees change with the season
+const SEASON_COL = {
+  spring: { tallA: [48, 110, 56], tallB: [44, 102, 52], tuftL: [82, 152, 74], tuftD: [30, 82, 42],
+    cutL: [158, 214, 110], cutL2: [148, 205, 102], cutD: [102, 166, 78], cutD2: [95, 157, 72],
+    hedge: [32, 78, 47], hedgeL: [52, 108, 62], hedgeD: [20, 52, 33], tree: [34, 88, 56], treeL: [76, 148, 88], treeD: [15, 44, 30],
+    flowers: [[232, 84, 80], [246, 214, 92], [242, 238, 226], [236, 150, 190]] },
+  summer: { tallA: [44, 104, 52], tallB: [40, 96, 48], tuftL: [74, 142, 68], tuftD: [30, 80, 40],
+    cutL: [152, 208, 106], cutL2: [142, 199, 98], cutD: [100, 162, 76], cutD2: [93, 153, 70],
+    hedge: [30, 72, 45], hedgeL: [44, 96, 58], hedgeD: [20, 50, 32], tree: [30, 80, 52], treeL: [70, 138, 84], treeD: [14, 40, 28],
+    flowers: [[244, 156, 186], [246, 212, 102], [242, 238, 226], [196, 150, 236]] },
+  autumn: { tallA: [56, 98, 50], tallB: [52, 92, 46], tuftL: [116, 138, 66], tuftD: [36, 72, 38],
+    cutL: [156, 200, 104], cutL2: [146, 191, 97], cutD: [104, 158, 74], cutD2: [97, 149, 68],
+    hedge: [52, 74, 42], hedgeL: [92, 106, 54], hedgeD: [32, 48, 28], tree: [150, 116, 44], treeL: [214, 152, 62], treeD: [86, 66, 30],
+    flowers: [[228, 126, 56], [196, 72, 58], [236, 188, 78], [160, 104, 176]] },
+};
+SEASON_COL.evening = SEASON_COL.summer;       // the summer garden, in low warm light
+let COL = SEASON_COL.summer;
+const LONG = [96, 132, 60], LONG_D = [62, 100, 48], LONG_L = [146, 166, 80], SEEDHEAD = [214, 198, 128];
+const APPLE = [222, 82, 66], FRUIT = [[222, 82, 66], [218, 204, 86], [138, 82, 176], [204, 40, 62]];
+const BLOSSOM = [[248, 206, 222], [250, 244, 240]];
 const SOIL = [96, 62, 44], SOIL_D = [74, 47, 33], SOIL_E = [58, 36, 25], LEAF = [64, 136, 64];
-const FLOWERS = [[244, 156, 186], [246, 212, 102], [242, 238, 226], [196, 150, 236]];
-const WATER = [48, 98, 152], WATER_L = [104, 156, 202], WATER_D = [36, 74, 122], RIM = [146, 146, 132], LILY = [74, 154, 84];
+const LAVENDER = [[170, 132, 216], [142, 106, 198]], LAV_LEAF = [110, 136, 110];
+const WATER = [48, 98, 152], WATER_L = [104, 156, 202], WATER_D = [36, 74, 122], RIM = [146, 146, 132], LILY = [74, 154, 84], REED = [120, 140, 70];
 const ROOF = [134, 80, 52], ROOF_L = [166, 108, 72], ROOF_D = [100, 58, 38], ROOF_E = [62, 37, 26];
+const TILE = [170, 86, 60], TILE_D = [134, 64, 46], TILE_E = [88, 42, 32];
+const SLATE = [94, 102, 120], SLATE_D = [74, 80, 96], SLATE_L = [128, 136, 152], SLATE_E = [50, 54, 66];
 const SLAB = [154, 154, 144], SLAB_D = [112, 112, 104], SLAB_L = [176, 176, 166];
+const STONE = [150, 144, 132], STONE_D = [120, 114, 104], STONE_L = [178, 172, 160], MORTAR = [92, 88, 82];
+const GRAVEL = [184, 172, 140], GRAVEL_D = [156, 144, 114], GRAVEL_L = [206, 196, 166];
+const WOOD = [140, 96, 60], WOOD_D = [98, 64, 40], WOOD_L = [172, 126, 84];
+const WHITE = [236, 236, 228], CREAM = [234, 224, 196], GREEN_PAINT = [72, 128, 92], GOLD = [232, 192, 92];
+const LEAVES = [[214, 120, 48], [184, 66, 42], [226, 182, 72], [150, 96, 52]];
+const DAISY = [244, 244, 236], DAISY_C = [246, 204, 70], DROP = [168, 210, 236];
 const SHADOW = [0, 0, 0, 0.28];
 
 // the mower, facing right (front on the right), 10 x 10 picture pixels
@@ -88,212 +618,27 @@ const hintBox = document.getElementById("hint");
 const SPEEDS = [1, 2, 3, 5];
 let speedIdx = 0;
 const reduceMotion = (() => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } })();
+document.title = tr("Mowing", "Tonte");
+nextBtn.textContent = tr("next", "suivant");
 
-// ---------- seeded random ----------
-let seed = 0;
-function rnd() { // mulberry32
-  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-}
-const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-
-// ---------- numbered levels: level n always builds the same lawn ----------
-function seedFor(n) {            // a fixed scramble of the level number
-  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
-}
 const saved = {                  // progress, kept in this browser only
   get() { try { return parseInt(localStorage.getItem("mowing.level"), 10) || 1; } catch (e) { return 1; } },
   set(n) { try { localStorage.setItem("mowing.level", String(n)); } catch (e) {} },
 };
 let level = Math.min(TOTAL, Math.max(1, saved.get()));
 
-// ---------- the garden ----------
-// kind: 0 lawn, 1 paving slab (the mower's start), 2 something in the way
-let COLS, ROWS, kind, objId, objects, SLAB_CELL, LAWN, R, SOL, tufts, startFace;
-const isLawn = i => kind[i] === 0;
-const drivable = i => i >= 0 && kind[i] !== 2;
-function nbrs(i) {
-  const x = i % COLS, y = (i / COLS) | 0, out = [];
-  if (x + 1 < COLS) out.push(i + 1); if (x > 0) out.push(i - 1);
-  if (y + 1 < ROWS) out.push(i + COLS); if (y > 0) out.push(i - COLS);
-  return out;
-}
-const adjacent = (a, b) => { const dx = Math.abs(a % COLS - b % COLS), dy = Math.abs(((a / COLS) | 0) - ((b / COLS) | 0)); return dx + dy === 1; };
-
-// a covering walk from the slab over every lawn cell, each cell once: depth first, fewest exits first, with pruning
-function coverWalk(start, budget) {
-  const n = COLS * ROWS, vis = new Uint8Array(n), nb = [];
-  let left = 0;
-  for (let i = 0; i < n; i++) { nb[i] = nbrs(i).filter(isLawn); if (isLawn(i)) left++; }
-  vis[start] = 1;
-  const path = [start], q = new Int32Array(n), seen = new Uint8Array(n);
-  let best = [start], nodes = 0, aborted = false;
-  const deg = u => { let d = 0; for (const v of nb[u]) if (!vis[v]) d++; return d; };
-  function ok(head) {
-    if (left === 0) return true;
-    let ends = 0, from = -1;
-    for (let u = 0; u < n; u++) {
-      if (!isLawn(u) || vis[u]) continue;
-      const d = deg(u), adj = nb[head].includes(u);
-      if (d === 0) { if (!adj || left > 1) return false; }
-      else if (d === 1 && !adj && ++ends > 1) return false;
-      if (adj) from = u;
-    }
-    if (from < 0) return false;
-    seen.fill(0); let h = 0, t = 0, got = 1; q[t++] = from; seen[from] = 1;
-    while (h < t) { const u = q[h++]; for (const v of nb[u]) if (!vis[v] && !seen[v]) { seen[v] = 1; got++; q[t++] = v; } }
-    return got === left;
-  }
-  function dfs(head) {
-    if (left === 0) return true;
-    if (++nodes > budget) { aborted = true; return false; }
-    const cand = nb[head].filter(v => !vis[v]).map(v => [v, deg(v) + rnd() * 0.9]).sort((a, b) => a[1] - b[1]);
-    for (const [v] of cand) {
-      vis[v] = 1; left--; path.push(v);
-      if (path.length > best.length) best = path.slice();
-      if (ok(v) && dfs(v)) return true;
-      vis[v] = 0; left++; path.pop();
-      if (aborted) return false;
-    }
-    return false;
-  }
-  const full = start >= 0 && dfs(start);
-  return full ? path.slice() : best;
-}
-
-const SHAPES = {
-  pond: [[[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]],
-    [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 2]], [[0, 0], [1, 0], [0, 1]], [[0, 0], [1, 0], [1, 1]]],
-  bed: [[[0, 0], [1, 0]], [[0, 0], [0, 1]], [[0, 0], [1, 0], [2, 0]], [[0, 0], [0, 1], [0, 2]]],
-  tree: [[[0, 0]]],
-};
-
-function tryLayout(cols, rows, extra) {
-  COLS = cols; ROWS = rows;
-  const n = cols * rows;
-  kind = new Int8Array(n); objId = new Int16Array(n).fill(-1); objects = [];
-  const place = (type, cells) => { const id = objects.length; objects.push({ type, cells }); for (const i of cells) { kind[i] = 2; objId[i] = id; } };
-  // the shed sits in a corner, the slab in front of it
-  const corner = ri(0, 3), sx = corner & 1 ? cols - 2 : 0, sy = corner & 2 ? rows - 2 : 0;
-  place("shed", [sy * cols + sx, sy * cols + sx + 1, (sy + 1) * cols + sx, (sy + 1) * cols + sx + 1]);
-  const around = [];
-  for (const i of objects[0].cells) for (const v of nbrs(i)) if (kind[v] === 0 && !around.includes(v)) around.push(v);
-  SLAB_CELL = around[ri(0, around.length - 1)];
-  kind[SLAB_CELL] = 1;
-  // trees, flower beds and a pond; lanes one cell wide between them are mostly left out
-  const blocked = (x, y) => x < 0 || y < 0 || x >= cols || y >= rows || kind[y * cols + x] === 2;
-  const corridors = () => { let k = 0; for (let i = 0; i < n; i++) if (kind[i] === 0) {
-    const x = i % cols, y = (i / cols) | 0;
-    if ((blocked(x - 1, y) && blocked(x + 1, y)) || (blocked(x, y - 1) && blocked(x, y + 1))) k++; } return k; };
-  let want = extra, tries = 0, pond = false;
-  while (want > 0 && tries++ < 300) {
-    let type = "tree";
-    const r = rnd();
-    if (!pond && n >= 30 && want >= 3 && r < 0.45) type = "pond";
-    else if (want >= 2 && r < 0.75) type = "bed";
-    const shapes = SHAPES[type], sh = shapes[ri(0, shapes.length - 1)];
-    const x0 = ri(0, cols - 1), y0 = ri(0, rows - 1), cells = [];
-    let fits = true;
-    for (const [dx, dy] of sh) {
-      const x = x0 + dx, y = y0 + dy;
-      if (x >= cols || y >= rows || kind[y * cols + x] !== 0) { fits = false; break; }
-      cells.push(y * cols + x);
-    }
-    if (!fits) continue;
-    if (cells.some(i => nbrs(i).some(v => kind[v] === 2 && objects[objId[v]].type !== type) && rnd() < 0.7)) continue; // keep things spaced
-    place(type, cells);
-    if (!nbrs(SLAB_CELL).some(isLawn) || (corridors() > 0 && rnd() < 0.9)) { for (const i of cells) { kind[i] = 0; objId[i] = -1; } objects.pop(); continue; }
-    if (type === "pond") pond = true;
-    want -= cells.length;
-  }
-  // a lawn cell with one way in can only be where the route ends: keep at most one such pocket
-  const pockets = () => { const a = []; for (let i = 0; i < n; i++) if (isLawn(i) && nbrs(i).filter(drivable).length <= 1) a.push(i); return a; };
-  for (let fix = 0; ; fix++) {
-    const pk = pockets();
-    if (pk.length <= 1) break;
-    if (fix >= 4) return null;
-    place("tree", [pk[ri(0, pk.length - 1)]]);
-  }
-  // a route that visits each cell once alternates the two checkerboard colours: balance them with a tree or two
-  const colour = i => ((i % cols) + ((i / cols) | 0)) & 1, sc = colour(SLAB_CELL);
-  for (let fix = 0; ; fix++) {
-    const away = [], same = [];
-    for (let i = 0; i < n; i++) if (isLawn(i)) (colour(i) === sc ? same : away).push(i);
-    let pool = null;
-    if (away.length > same.length + 1) pool = away; else if (same.length > away.length) pool = same;
-    if (!pool) break;
-    if (fix >= 3) return null;
-    const ok = pool.filter(i => !adjacent(i, SLAB_CELL) || nbrs(SLAB_CELL).filter(isLawn).length > 1);
-    if (!ok.length) return null;
-    place("tree", [ok[ri(0, ok.length - 1)]]);
-  }
-  let lawnCount = 0; for (let i = 0; i < n; i++) if (isLawn(i)) lawnCount++;
-  if (pockets().length > 1 || !nbrs(SLAB_CELL).some(isLawn)) return null;
-  { // all the lawn in one piece
-    const seen = new Uint8Array(n), q = [SLAB_CELL]; seen[SLAB_CELL] = 1; let got = 0;
-    while (q.length) { const u = q.pop(); for (const v of nbrs(u)) if (isLawn(v) && !seen[v]) { seen[v] = 1; got++; q.push(v); } }
-    if (got !== lawnCount) return null;
-  }
-  let walk = [];
-  for (let run = 0; run < 4 && walk.length - 1 < lawnCount; run++) {   // a few short searches beat one long one
-    const w = coverWalk(SLAB_CELL, 2500);
-    if (w.length > walk.length) walk = w;
-  }
-  const missed = lawnCount - (walk.length - 1);
-  if (missed > 0) {   // a few cells the walk left out become trees or flower beds, if they are few and small
-    if (missed > Math.max(2, Math.round(lawnCount * 0.05))) return null;
-    const on = new Uint8Array(n); for (const i of walk) on[i] = 1;
-    const left = [];
-    for (let i = 0; i < n; i++) if (isLawn(i) && !on[i]) left.push(i);
-    const done = new Uint8Array(n);
-    for (const i of left) {
-      if (done[i]) continue;
-      const comp = [i]; done[i] = 1;
-      for (let k = 0; k < comp.length; k++) for (const v of nbrs(comp[k])) if (isLawn(v) && !on[v] && !done[v]) { done[v] = 1; comp.push(v); }
-      if (comp.length > 3) return null;
-      place(comp.length === 1 ? "tree" : "bed", comp);
-    }
-  }
-  return walk;
-}
-
-function genLevel(n) {
-  seed = seedFor(n);
-  const t = (n - 1) / (TOTAL - 1), hard = n >= 5 && n % 5 === 0;
-  const cols = Math.min(8, 4 + Math.floor(4.4 * Math.pow(t, 0.7) + rnd() * 0.7) + (hard ? 1 : 0));
-  const rows = Math.min(12, cols + 1 + ri(0, 1) + (hard ? 1 : 0));
-  const frac = 0.03 + 0.13 * Math.pow(t, 0.8) + (hard ? 0.05 : 0);
-  let walk = null;
-  for (let attempt = 0; !walk; attempt++) {
-    const extra = Math.round((cols * rows - 5) * frac * (attempt < 20 ? 1 : 0.5) + rnd() * 0.8);
-    walk = tryLayout(cols, rows, attempt < 40 ? extra : 0);
-  }
-  SOL = walk;
-  LAWN = []; for (let i = 0; i < COLS * ROWS; i++) if (isLawn(i)) LAWN.push(i);
-  const slackFrac = (0.5 - 0.44 * Math.pow(t, 0.6)) * (hard ? 0.25 : 1);
-  R = LAWN.length + Math.round(LAWN.length * slackFrac);
-  // tall grass tufts, fixed for each cell
-  tufts = LAWN.map(() => { const a = []; for (let k = 0; k < 9; k++) a.push([ri(0, P - 1), ri(0, P - 2), rnd() < 0.6]); return a; });
-  const ways = nbrs(SLAB_CELL).filter(isLawn);
-  startFace = dirOf(SLAB_CELL, ways[ri(0, ways.length - 1)]);
-}
-
 // ---------- level state ----------
 // hist: cells the mower has driven through (hist[0] is the slab); step k cut hist[k]
 // plan: cells drawn ahead of the mower; undo: steps of hist the mower still has to back out of
-let hist, prevCut, prevDir, cutAt, cutDir, plan, undo, m, face, state, endTimer, lawnIndex;
-const dirOf = (a, b) => b === a + 1 ? 0 : b === a - 1 ? 2 : b > a ? 1 : 3;   // 0 right, 1 down, 2 left, 3 up
+let hist, prevCut, prevDir, prevKnock, cutAt, cutDir, knocked, plan, undo, m, face, state, endTimer;
 
 // the next lawn is laid out while the player looks at the finished one
-const snapshot = () => ({ COLS, ROWS, kind, objId, objects, SLAB_CELL, LAWN, R, SOL, tufts, startFace });
-function restore(o) { ({ COLS, ROWS, kind, objId, objects, SLAB_CELL, LAWN, R, SOL, tufts, startFace } = o); }
+const snapshot = () => ({ COLS, ROWS, kind, hard, objId, objects, SLAB_CELL, LAWN, R, RW, RC, SOL, startFace, longG, target, sprinklers, tone, PL, F, meta });
+function restore(o) { ({ COLS, ROWS, kind, hard, objId, objects, SLAB_CELL, LAWN, R, RW, RC, SOL, startFace, longG, target, sprinklers, tone, PL, F, meta } = o); }
 let ready = null;
 function prepare(n) {
   if (ready && ready.n === n) return;
-  const now = snapshot(); genLevel(n); ready = { n, lawn: snapshot() }; restore(now);
+  const now = snapshot(), keep = seed; genLevel(n); ready = { n, lawn: snapshot() }; restore(now); seed = keep;
 }
 
 function newLevel(n) {
@@ -301,19 +646,38 @@ function newLevel(n) {
   lvlLabel.textContent = n + " / " + TOTAL;
   if (ready && ready.n === n) restore(ready.lawn); else genLevel(n);
   ready = null;
-  lawnIndex = new Int16Array(COLS * ROWS).fill(-1); LAWN.forEach((i, k) => lawnIndex[i] = k);
-  cutAt = new Float64Array(COLS * ROWS).fill(-1e9); cutDir = new Int8Array(COLS * ROWS);
-  hist = [SLAB_CELL]; prevCut = [0]; prevDir = [0]; plan = []; undo = 0; m = 1; face = startFace;
+  COL = SEASON_COL[PL.season];
+  const N = COLS * ROWS;
+  cutAt = new Float64Array(N).fill(-1e9); cutDir = new Int8Array(N); knocked = new Uint8Array(N);
+  hist = [SLAB_CELL]; prevCut = [0]; prevDir = [0]; prevKnock = [0]; plan = []; undo = 0; m = 1; face = startFace;
   state = "play"; endTimer = 0;
   endBox.classList.add("hidden");
   buildBase();
+  setHint(true);
   layout();
-  setHint();
 }
-function setHint() {
-  let s = LAWN.length + " squares of lawn<br>grass grows back after " + R + " steps";
-  if (level <= 3 && hist.length === 1 && !plan.length) s += "<br>drag a path from the mower";
-  hintBox.innerHTML = s;
+let hintLines = 2;
+function setHint(fresh) {
+  const nb = " ", L = [];
+  L.push(tr(LAWN.length + " squares of lawn", LAWN.length + " carrés de pelouse"));
+  L.push(tr("grass grows back after " + R + " steps", "l'herbe repousse au bout de " + R + " pas"));
+  if (RW) L.push(tr("by the sprinkler: after " + RW + " steps", "près de l'arroseur" + nb + ": au bout de " + RW + " pas"));
+  if (F.long) L.push(tr("long grass takes two passes", "hautes herbes" + nb + ": deux passages"));
+  if (target) {
+    L.push(tr("mow the stripes to match the marks", "tondez les bandes selon les repères"));
+    if (PL.c < 8 || PL.pos === 0) {
+      L.push(tr("light: going right or down", "clair" + nb + ": vers la droite ou le bas"));
+      L.push(tr("dark: going left or up", "sombre" + nb + ": vers la gauche ou le haut"));
+    }
+  }
+  const has = t => hard.includes(t), intro = PL.c < 8 || PL.pos === 0;
+  if (intro && (has("path") || has("stone") || has("wstone") || has("gravel")) && !has("gate") && !has("step"))
+    L.push(tr("paths and stones: the mower rolls across", "allées et pierres" + nb + ": la tondeuse y roule"));
+  if (intro && has("gate")) L.push(tr("the gate leads to the other lawn", "le portillon mène à l'autre pelouse"));
+  if (intro && has("step")) L.push(tr("steps join the terraces", "des marches relient les terrasses"));
+  if (level <= 3 && hist.length === 1 && !plan.length) L.push(tr("drag a path from the mower", "tracez un chemin depuis la tondeuse"));
+  hintBox.innerHTML = L.join("<br>");
+  if (fresh) hintLines = L.length;        // room for the hint is set once per level, so the lawn stays put
 }
 
 // the route as the player sees it: driven steps still kept, then the drawn plan
@@ -332,7 +696,6 @@ function extend(cell) {      // one step from the route end: back onto the cell 
   if (L >= 2 && routeAt(L - 2) === cell) {
     if (plan.length) plan.pop(); else undo++;
   } else plan.push(cell);
-  setHint();
   return true;
 }
 
@@ -340,18 +703,28 @@ function extend(cell) {      // one step from the route end: back onto the cell 
 function step() {            // start driving into the next planned cell
   const cell = plan.shift(), k = hist.length;
   face = dirOf(hist[k - 1], cell);
-  prevCut.push(cutAt[cell]); prevDir.push(cutDir[cell]);
-  if (isLawn(cell)) { cutAt[cell] = k; cutDir[cell] = face; }
+  prevCut.push(cutAt[cell]); prevDir.push(cutDir[cell]); prevKnock.push(knocked[cell]);
+  if (isLawn(cell)) {
+    if (longG[cell] && !knocked[cell]) knocked[cell] = 1;   // long grass: the first pass leaves it ordinary tall grass
+    else { cutAt[cell] = k; cutDir[cell] = face; }
+  }
   hist.push(cell);
 }
 function backStep() {        // back out of the last step: the cell is as it was before
   const cell = hist.pop();
-  cutAt[cell] = prevCut.pop(); cutDir[cell] = prevDir.pop();
+  cutAt[cell] = prevCut.pop(); cutDir[cell] = prevDir.pop(); knocked[cell] = prevKnock.pop();
   if (hist.length >= 2) face = dirOf(hist[hist.length - 2], hist[hist.length - 1]);
 }
-function arrived() {         // the whole lawn is cut when no cell has grown back
+function won() {             // the whole lawn is cut when no cell has grown back, in the marked shades
   const k = hist.length - 1;
-  for (const i of LAWN) if (cutAt[i] < k - R + 1) return;
+  for (const i of LAWN) {
+    if (cutAt[i] < k - RC[i] + 1) return false;
+    if (target && target[i] >= 0 && shadeOf(cutDir[i]) !== target[i]) return false;
+  }
+  return true;
+}
+function arrived() {
+  if (!won()) return;
   state = "won"; endTimer = 0; plan.length = 0; undo = 0;
   saved.set(level % TOTAL + 1);
   const next = level % TOTAL + 1;
@@ -360,10 +733,7 @@ function arrived() {         // the whole lawn is cut when no cell has grown bac
 
 function update(dt) {
   if (state !== "play") {
-    if (endBox.classList.contains("hidden") && (endTimer += dt) > 0.8) {
-      nextBtn.textContent = "next";
-      endBox.classList.remove("hidden");
-    }
+    if (endBox.classList.contains("hidden") && (endTimer += dt) > 0.8) endBox.classList.remove("hidden");
     return;
   }
   let left = dt;
@@ -383,11 +753,11 @@ function update(dt) {
 }
 
 // ---------- layout ----------
-let W, H, dpr, c, ox, oy;
+let W = 0, H, dpr, c, ox, oy;
 function layout() {
   W = innerWidth; H = innerHeight; dpr = window.devicePixelRatio || 1;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
-  const top = 48, below = 136;
+  const top = 48, below = Math.max(136, 76 + 22 * hintLines);
   c = Math.max(12, Math.floor(Math.min((W - 20) / (COLS + 0.8), (H - top - below) / (ROWS + 0.8), 72)));
   const edge = B * c / P, gw = COLS * c, gh = ROWS * c;
   ox = Math.round((W - gw) / 2);
@@ -400,79 +770,254 @@ function layout() {
 }
 
 // ---------- the pixel picture ----------
-let bw, bh, base, pix, img, off, offCtx;
+let bw, bh, base, pix, img, off, offCtx, tufts, deco;
 function buildBase() {
   bw = COLS * P + 2 * B; bh = ROWS * P + 2 * B;
   off = document.createElement("canvas"); off.width = bw; off.height = bh; offCtx = off.getContext("2d");
   img = offCtx.createImageData(bw, bh); pix = img.data; base = new Uint8ClampedArray(pix.length);
   const keep = seed; seed = seedFor(level) ^ 0x5bd1e995;
   const put = (x, y, col) => { if (x < 0 || y < 0 || x >= bw || y >= bh) return; const i = (y * bw + x) * 4; base[i] = col[0]; base[i + 1] = col[1]; base[i + 2] = col[2]; base[i + 3] = 255; };
-  // hedge all round, with a soft bumpy outer edge
-  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
-    const ex = Math.min(x, bw - 1 - x), ey = Math.min(y, bh - 1 - y);
-    if (ex === 0 && ey === 0) continue;
-    if ((ex === 0 || ey === 0) && rnd() < 0.45) continue;
-    const r = rnd(); put(x, y, r < 0.18 ? HEDGE_L : r < 0.34 ? HEDGE_D : HEDGE);
+  const blend = (x, y, col, a) => { if (x < 0 || y < 0 || x >= bw || y >= bh) return; const i = (y * bw + x) * 4;
+    base[i] = base[i] * (1 - a) + col[0] * a; base[i + 1] = base[i + 1] * (1 - a) + col[1] * a; base[i + 2] = base[i + 2] * (1 - a) + col[2] * a; base[i + 3] = 255; };
+  const pick = a => a[ri(0, a.length - 1)];
+  // tall grass tufts and the season's touches, fixed for each lawn cell
+  tufts = []; deco = [];
+  for (let i = 0; i < COLS * ROWS; i++) {
+    const a = []; for (let k = 0; k < 9; k++) a.push([ri(0, P - 1), ri(0, P - 2), rnd() < 0.6]);
+    tufts[i] = a;
+    const d = { daisies: [], leaves: [], drops: [] };
+    const kept = PL.place === "pitch";      // the groundsman keeps the field clear
+    if (PL.season === "spring" && !kept) for (let k = ri(0, 2); k > 0; k--) d.daisies.push([ri(2, 7), ri(2, 7)]);
+    if (PL.season === "autumn" && !kept) for (let k = ri(1, 3); k > 0; k--) d.leaves.push([ri(1, 7), ri(1, 8), pick(LEAVES), rnd() < 0.5]);
+    for (let k = 0; k < 2; k++) d.drops.push([ri(1, 8), ri(1, 8)]);
+    deco[i] = d;
   }
   const cx = i => B + (i % COLS) * P, cy = i => B + ((i / COLS) | 0) * P;
-  const same = (i, dx, dy) => { const x = i % COLS + dx, y = ((i / COLS) | 0) + dy; return x >= 0 && y >= 0 && x < COLS && y < ROWS && objId[y * COLS + x] === objId[i]; };
-  // the paving slab
-  { const X = cx(SLAB_CELL), Y = cy(SLAB_CELL);
-    for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
-      const edge = x === 0 || y === 0 || x === P - 1 || y === P - 1 || x === 5 || y === 5;
-      put(X + x, Y + y, edge ? SLAB_D : rnd() < 0.1 ? SLAB_L : SLAB);
-    } }
+  const sameObj = (i, dx, dy) => { const x = i % COLS + dx, y = ((i / COLS) | 0) + dy; return x >= 0 && y >= 0 && x < COLS && y < ROWS && objId[y * COLS + x] === objId[i]; };
+  const typeAt = (x, y) => (x < 0 || y < 0 || x >= COLS || y >= ROWS) ? null : kind[XY(x, y)] === 2 ? objects[objId[XY(x, y)]].type : hard[XY(x, y)];
+  const grass = (X, Y, i) => {          // the grass under things in the way, never mown
+    for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) put(X + x, Y + y, COL.tallA);
+    for (const [tx, ty, l] of tufts[i]) { put(X + tx, Y + ty, l ? COL.tuftL : COL.tuftD); put(X + tx, Y + ty + 1, l ? COL.tuftL : COL.tuftD); }
+  };
+  // the edge all round: a hedge, a churchyard wall, or a white rail round the sports field
+  const edgeStyle = PL.place === "church" ? "wall" : PL.place === "pitch" ? "rail" : "hedge";
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    const ex = Math.min(x, bw - 1 - x), ey = Math.min(y, bh - 1 - y);
+    if (ex >= B && ey >= B) continue;
+    if (edgeStyle === "hedge") {
+      if (ex === 0 && ey === 0) continue;
+      if ((ex === 0 || ey === 0) && rnd() < 0.45) continue;
+      const r = rnd(); put(x, y, r < 0.18 ? COL.hedgeL : r < 0.34 ? COL.hedgeD : COL.hedge);
+    } else if (edgeStyle === "wall") {
+      const e = Math.min(ex, ey), along = ex < ey ? y : x;
+      put(x, y, e === 0 ? MORTAR : (e === 2 || along % 5 === 0) ? MORTAR : rnd() < 0.2 ? STONE_L : (e === 1 ? STONE_L : STONE));
+    } else {
+      const e = Math.min(ex, ey), along = ex < ey ? y : x;
+      put(x, y, e === 1 || (along % P === B && e <= 2) ? WHITE : COL.hedgeD);
+    }
+  }
+  // gaps in the edge: the front garden gate, the park gates (side: 0 right, 1 bottom, 2 left, 3 top)
+  const opening = (gx, gy, side, floor) => {
+    const X = cx(XY(gx, gy)), Y = cy(XY(gx, gy)), across = side === 1 || side === 3;
+    const rx = side === 0 ? bw - B : side === 2 ? 0 : X, ry = side === 1 ? bh - B : side === 3 ? 0 : Y;
+    for (let y = 0; y < (across ? B : P); y++) for (let x = 0; x < (across ? P : B); x++) {
+      const post = across ? (x <= 1 || x >= P - 2) : (y <= 1 || y >= P - 2);
+      put(rx + x, ry + y, post ? (floor === "gravel" ? COL.hedgeD : WOOD_D) : floor === "gravel" ? (rnd() < 0.3 ? GRAVEL_D : GRAVEL) : (rnd() < 0.2 ? SLAB_L : SLAB));
+    }
+  };
+  if (meta.gate) opening(meta.gate.x, meta.gate.y, meta.gate.side, "path");
+  if (meta.gates) for (const g of meta.gates) opening(g.x, g.y, g.side, "gravel");
+  if (PL.place === "pitch") {   // goals at both ends
+    const gx0 = B + Math.round(COLS * P / 2) - 8;
+    for (let x = 0; x < 17; x++) for (const [y, yy] of [[0, 1], [bh - 1, bh - 2]]) {
+      put(gx0 + x, y, WHITE); if (x === 0 || x === 16) put(gx0 + x, yy, WHITE);
+      if (x === 0 || x === 16) put(gx0 + x, y === 0 ? 2 : bh - 3, WHITE);
+    }
+  }
+  // hard ground
+  for (let i = 0; i < COLS * ROWS; i++) {
+    if (kind[i] !== 1) continue;
+    const X = cx(i), Y = cy(i), t = hard[i], x0 = i % COLS, y0 = (i / COLS) | 0;
+    if (t === "slab") {
+      for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
+        const edge = x === 0 || y === 0 || x === P - 1 || y === P - 1 || x === 5 || y === 5;
+        put(X + x, Y + y, edge ? SLAB_D : rnd() < 0.1 ? SLAB_L : SLAB);
+      }
+    } else if (t === "path") {          // paving slabs laid along the path
+      const flat = typeAt(x0 - 1, y0) === "path" || typeAt(x0 + 1, y0) === "path";
+      for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
+        const along = flat ? x : y, across = flat ? y : x;
+        put(X + x, Y + y, (across === 0 || across === P - 1 || along % 5 === 4) ? SLAB_D : rnd() < 0.12 ? SLAB_L : SLAB);
+      }
+    } else if (t === "gravel") {
+      for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) { const r = rnd(); put(X + x, Y + y, r < 0.18 ? GRAVEL_D : r < 0.3 ? GRAVEL_L : GRAVEL); }
+    } else if (t === "stone" || t === "wstone") {
+      for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
+        if (t === "wstone") put(X + x, Y + y, (rnd() < 0.05) ? WATER_L : WATER);
+        else put(X + x, Y + y, COL.tallA);
+      }
+      if (t === "stone") for (const [tx, ty, l] of tufts[i]) put(X + tx, Y + ty, l ? COL.tuftL : COL.tuftD);
+      for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
+        const d = Math.hypot(x - 4.5, y - 4.6);
+        if (d < 4.1 && d > 3.6) blend(X + x + 1, Y + y + 1, [0, 0, 0], 0.3);
+      }
+      for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
+        const d = Math.hypot(x - 4.5, y - 4.6);
+        if (d < 3.7) put(X + x, Y + y, d > 2.9 ? SLAB_D : (x + y < 7 ? SLAB_L : SLAB));
+      }
+    } else if (t === "gate") {
+      const kindOfWall = typeAt(x0 - 1, y0) || typeAt(x0 + 1, y0);
+      for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) put(X + x, Y + y, rnd() < 0.12 ? SLAB_L : (y === 0 || y === P - 1) ? SLAB_D : SLAB);
+      const band = kindOfWall === "hedge" ? [1, 8] : [2, 7];
+      for (let y = band[0]; y <= band[1]; y++) { put(X, Y + y, WOOD_D); put(X + 1, Y + y, WOOD); put(X + P - 1, Y + y, WOOD_D); put(X + P - 2, Y + y, WOOD); }
+      for (let x = 2; x <= 4; x++) { put(X + x, Y + band[0], WOOD_L); put(X + x, Y + band[0] + 1, WOOD); }        // the gate, swung open
+      if (kindOfWall === "wall") for (let x = 0; x < P; x++) { put(X + x, Y + 1, x % 2 ? TILE_D : TILE); put(X + x, Y + 2, TILE_E); }   // a little roof: a lych-gate
+    } else if (t === "step") {
+      for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) put(X + x, Y + y, (x === 0 || x === P - 1) ? STONE_D : y % 3 === 2 ? STONE_D : y % 3 === 0 ? STONE_L : STONE);
+    }
+    if (PL.season === "autumn" && t !== "wstone" && rnd() < 0.6) { const [lx, ly, lc] = [ri(1, 7), ri(1, 7), pick(LEAVES)]; put(X + lx, Y + ly, lc); put(X + lx + 1, Y + ly, lc); }
+  }
+  // things in the way
+  const fruitCol = PL.place === "orchard" ? FRUIT[meta.fruit || 0] : APPLE;
   for (const o of objects) {
-    if (o.type === "shed") {
-      const X = cx(o.cells[0]), Y = cy(o.cells[0]), S = 2 * P;
-      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-        let col = (y % 4 === 3) ? ROOF_D : ROOF;
-        if (y === S / 2 - 1 || y === S / 2) col = ROOF_L;                        // ridge
-        if (x === 0 || x === S - 1 || y === 0 || y === S - 1) col = ROOF_E;     // eaves
-        put(X + x, Y + y, col);
+    if (o.type === "shed" || o.type === "church" || o.type === "club" || o.type === "house" || o.type === "bandstand") {
+      const X = B + o.x0 * P, Y = B + o.y0 * P, Wd = o.w * P, Ht = o.h * P;
+      if (o.type === "shed") {
+        for (let y = 0; y < Ht; y++) for (let x = 0; x < Wd; x++) {
+          let col = (y % 4 === 3) ? ROOF_D : ROOF;
+          if (y === Ht / 2 - 1 || y === Ht / 2) col = ROOF_L;
+          if (x === 0 || x === Wd - 1 || y === 0 || y === Ht - 1) col = ROOF_E;
+          put(X + x, Y + y, col);
+        }
+      } else if (o.type === "house") {             // the house along the top: a tiled roof, a chimney, a porch over the door
+        for (let y = 0; y < B + P; y++) for (let x = 0; x < bw; x++) {
+          let col = (y % 3 === 2) ? TILE_D : ((x + (Math.floor(y / 3) % 2) * 2) % 4 === 0 ? [184, 100, 70] : TILE);
+          if (y === B + P - 1) col = TILE_E;
+          put(x, y, col);
+        }
+        const chx = B + (SLAB_CELL % COLS < COLS / 2 ? COLS - 2 : 1) * P + 2;
+        for (let y = 2; y < 7; y++) for (let x = 0; x < 5; x++) put(chx + x, y, (x === 0 || y === 2) ? [150, 90, 70] : (y === 6 ? [70, 40, 30] : [120, 70, 54]));
+        const px = cx(SLAB_CELL);
+        for (let y = B + 4; y < B + P; y++) for (let x = -1; x <= P; x++) put(px + x, y, y === B + P - 1 ? SLATE_E : (y % 2 ? SLATE : SLATE_L));
+      } else if (o.type === "church") {            // slate roof with its ridge, a square tower at one end
+        const wide = o.w >= o.h, towerAtStart = o.corner & (wide ? 1 : 2);
+        for (let y = 0; y < Ht; y++) for (let x = 0; x < Wd; x++) {
+          const a = wide ? y : x, len = wide ? Ht : Wd;
+          let col = a % 3 === 2 ? SLATE_D : SLATE;
+          if (a === len / 2 - 1 || a === len / 2) col = SLATE_L;
+          if (x === 0 || y === 0 || x === Wd - 1 || y === Ht - 1) col = SLATE_E;
+          put(X + x, Y + y, col);
+        }
+        const tx = wide ? (towerAtStart ? X : X + Wd - P) : X + (Wd - P) / 2, ty = wide ? Y + (Ht - P) / 2 : (towerAtStart ? Y : Y + Ht - P);
+        for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
+          const edge = x === 0 || y === 0 || x === P - 1 || y === P - 1, diag = x === y || x === P - 1 - y;
+          put(tx + x, ty + y, edge ? SLATE_E : diag ? SLATE_L : (x < y) === (x < P - 1 - y) ? SLATE_D : SLATE);
+        }
+        put(tx + 4, ty + 4, GOLD); put(tx + 5, ty + 5, GOLD); put(tx + 4, ty + 5, GOLD); put(tx + 5, ty + 4, GOLD);
+      } else if (o.type === "club") {              // the clubhouse: a flat roof and a green awning
+        for (let y = 0; y < Ht; y++) for (let x = 0; x < Wd; x++) {
+          let col = (x === 0 || y === 0 || x === Wd - 1 || y === Ht - 1) ? [132, 130, 122] : ((x * 7 + y * 3) % 11 === 0 ? [184, 182, 172] : [198, 196, 186]);
+          put(X + x, Y + y, col);
+        }
+        const side = o.corner & 2 ? 0 : Ht - 4;
+        for (let y = side; y < side + 4; y++) for (let x = 1; x < Wd - 1; x++) put(X + x, Y + y, (x >> 1) % 2 ? WHITE : GREEN_PAINT);
+      } else {                                     // the bandstand: an eight-sided roof seen from above
+        const r = Wd / 2 - 0.4, mx = X + Wd / 2 - 0.5, my = Y + Ht / 2 - 0.5;
+        for (let y = 0; y < Ht; y++) for (let x = 0; x < Wd; x++) {
+          const dx = X + x - mx, dy = Y + y - my, d = Math.max(Math.abs(dx), Math.abs(dy), (Math.abs(dx) + Math.abs(dy)) / 1.35);
+          if (d > r) { put(X + x, Y + y, COL.tallA); continue; }
+          const seg = Math.floor((Math.atan2(dy, dx) + Math.PI) / (Math.PI / 4)) % 2;
+          put(X + x, Y + y, d > r - 1.2 ? GREEN_PAINT : seg ? CREAM : [206, 194, 166]);
+        }
+        for (let y = -1; y <= 0; y++) for (let x = -1; x <= 0; x++) put(Math.round(mx) + x, Math.round(my) + y, GOLD);
       }
       continue;
     }
     for (const i of o.cells) {
       const X = cx(i), Y = cy(i);
-      if (o.type === "tree") {
-        for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {   // grass under, shadow, round crown
-          put(X + x, Y + y, (Math.hypot(x - 5.5, y - 5.8) < 4.6) ? HEDGE_D : TALL_A);
-          const d = Math.hypot(x - 4.5, y - 4.5);
-          if (d < 4.3) put(X + x, Y + y, d > 3.4 ? TREE_D : (x + y < 7 && d > 1.2) ? TREE_L : TREE);
-        }
-        put(X + 6, Y + 3, APPLE); put(X + 3, Y + 6, APPLE); put(X + 6, Y + 6, APPLE);
-      } else if (o.type === "bed") {
+      if (o.type === "tree" || o.type === "yew") {
+        grass(X, Y, i);
+        for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) if (Math.hypot(x - 5.5, y - 5.8) < 4.6) blend(X + x, Y + y, [0, 0, 0], 0.35);
+        const yew = o.type === "yew", tc = yew ? [24, 62, 40] : COL.tree, tl = yew ? [44, 96, 60] : COL.treeL, td = yew ? [12, 36, 24] : COL.treeD;
         for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
-          const edge = (x === 0 && !same(i, -1, 0)) || (x === P - 1 && !same(i, 1, 0)) || (y === 0 && !same(i, 0, -1)) || (y === P - 1 && !same(i, 0, 1));
+          const d = Math.hypot(x - 4.5, y - 4.5);
+          if (d < 4.3) put(X + x, Y + y, d > 3.4 ? td : (x + y < 7 && d > 1.2) ? tl : tc);
+          if (d < 3.2 && rnd() < 0.14) put(X + x, Y + y, rnd() < 0.5 ? tl : td);
+        }
+        if (yew) continue;
+        const showFruit = PL.place === "orchard" || PL.place === "garden";
+        if (PL.season === "spring" && showFruit) for (let k = 0; k < 6; k++) put(X + ri(1, 8), Y + ri(1, 8), pick(BLOSSOM));
+        else if (showFruit) { put(X + 6, Y + 3, fruitCol); put(X + 3, Y + 6, fruitCol); put(X + 6, Y + 6, fruitCol); }
+      } else if (o.type === "bed") {
+        const lav = PL.place === "hill";
+        for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
+          const edge = (x === 0 && !sameObj(i, -1, 0)) || (x === P - 1 && !sameObj(i, 1, 0)) || (y === 0 && !sameObj(i, 0, -1)) || (y === P - 1 && !sameObj(i, 0, 1));
           put(X + x, Y + y, edge ? SOIL_E : rnd() < 0.2 ? SOIL_D : SOIL);
         }
-        for (let k = 0; k < 4; k++) {
-          const fx = X + 2 + ri(0, 5), fy = Y + 2 + ri(0, 5), fc = FLOWERS[ri(0, FLOWERS.length - 1)];
+        if (lav) {
+          for (let row = 2; row < P - 1; row += 3) for (let x = 1; x < P - 1; x++) { put(X + x, Y + row + 1, LAV_LEAF); if (rnd() < 0.8) put(X + x, Y + row, pick(LAVENDER)); }
+        } else for (let k = 0; k < 4; k++) {
+          const fx = X + 2 + ri(0, 5), fy = Y + 2 + ri(0, 5), fc = pick(COL.flowers);
           put(fx, fy + 1, LEAF); put(fx - 1, fy, fc); put(fx + 1, fy, fc); put(fx, fy - 1, fc); put(fx, fy, [250, 230, 140]);
         }
       } else if (o.type === "pond") {
+        const wet = (dx, dy) => { const x = i % COLS + dx, y = ((i / COLS) | 0) + dy; return sameObj(i, dx, dy) || (x >= 0 && y >= 0 && x < COLS && y < ROWS && hard[XY(x, y)] === "wstone"); };
         for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
-          const L = x === 0 && !same(i, -1, 0), Rt = x === P - 1 && !same(i, 1, 0), T = y === 0 && !same(i, 0, -1), Bm = y === P - 1 && !same(i, 0, 1);
-          if ((L || Rt) && (T || Bm)) { put(X + x, Y + y, TALL_A); continue; }   // rounded corners
+          const L = x === 0 && !wet(-1, 0), Rt = x === P - 1 && !wet(1, 0), T = y === 0 && !wet(0, -1), Bm = y === P - 1 && !wet(0, 1);
+          if ((L || Rt) && (T || Bm)) { put(X + x, Y + y, COL.tallA); continue; }   // rounded corners
           put(X + x, Y + y, (L || Rt || T || Bm) ? RIM : WATER);
         }
         for (let k = 0; k < 2; k++) { const rx = X + ri(2, 5), ry = Y + ri(2, 7); for (let d = 0; d < 3; d++) put(rx + d, ry, WATER_L); }
         if (rnd() < 0.5) { const lx = X + ri(2, 6), ly = Y + ri(2, 6); put(lx, ly, LILY); put(lx + 1, ly, LILY); put(lx, ly + 1, LILY); put(lx + 1, ly + 1, WATER_D); }
+        if (o.big && rnd() < 0.3) for (let k = 0; k < 3; k++) { const rx = X + ri(1, 8); put(rx, Y + 1, REED); put(rx, Y + 2, REED); }
+      } else if (o.type === "grave") {
+        grass(X, Y, i);
+        for (let y = 2; y <= 8; y++) for (let x = 3; x <= 7; x++) blend(X + x + 1, Y + y + 1, [0, 0, 0], 0.3);
+        for (let y = 2; y <= 7; y++) for (let x = 2; x <= 7; x++) {
+          if (y === 2 && (x === 2 || x === 7)) continue;
+          put(X + x, Y + y, (x === 7 || y === 7) ? STONE_D : (x === 2 || y === 2) ? STONE_L : [164, 162, 154]);
+        }
+        put(X + 4, Y + 4, STONE_D); put(X + 5, Y + 4, STONE_D); put(X + 4, Y + 5, STONE_D);
+        if (PL.season !== "autumn" && rnd() < 0.5) { const fc = pick(COL.flowers); put(X + 3, Y + 8, fc); put(X + 5, Y + 8, fc); }
+      } else if (o.type === "wall" || o.type === "terrace" || o.type === "hedge") {
+        grass(X, Y, i);
+        if (o.type === "hedge") {
+          for (let y = 1; y <= 8; y++) for (let x = 0; x < P; x++) {
+            const rim = (y === 1 || y === 8) && rnd() < 0.4; if (rim) continue;
+            const r = rnd(); put(X + x, Y + y, r < 0.18 ? COL.hedgeL : r < 0.34 ? COL.hedgeD : COL.hedge);
+          }
+          for (let x = 0; x < P; x++) blend(X + x, Y + 9, [0, 0, 0], 0.3);
+        } else if (o.type === "wall") {
+          for (let y = 2; y <= 7; y++) for (let x = 0; x < P; x++) {
+            const joint = y === 4 || (y < 4 ? (x % 5 === 2) : (x % 5 === 4)) || y === 7;
+            put(X + x, Y + y, y === 2 ? STONE_L : joint ? MORTAR : STONE);
+          }
+          for (let x = 0; x < P; x++) blend(X + x, Y + 8, [0, 0, 0], 0.3);
+        } else {
+          for (let y = 0; y <= 5; y++) for (let x = 0; x < P; x++) {
+            const joint = y === 3 || (y < 3 ? (x % 4 === 1) : (x % 4 === 3));
+            put(X + x, Y + y, y === 0 ? STONE_L : joint ? MORTAR : STONE);
+          }
+          for (let y = 6; y <= 9; y++) for (let x = 0; x < P; x++) blend(X + x, Y + y, [0, 0, 0], 0.42 - 0.08 * (y - 6));
+        }
+      } else if (o.type === "bench") {
+        grass(X, Y, i);
+        for (let y = 3; y <= 7; y++) for (let x = 1; x <= 8; x++) blend(X + x + 1, Y + y + 1, [0, 0, 0], 0.3);
+        for (let y = 3; y <= 7; y++) for (let x = 1; x <= 8; x++) put(X + x, Y + y, y % 2 ? WOOD_D : (x === 1 || x === 8 ? WOOD_D : WOOD_L));
       }
     }
   }
   seed = keep;
 }
 
-function growth(age) {       // 0 = just cut, 1 = tall again
-  if (age >= R) return 1;
-  if (age <= R - 1) return 0.5 * Math.pow(Math.max(0, age) / Math.max(1, R - 1), 1.6);
-  return 0.5 + 0.5 * (age - (R - 1));       // the last step: it grows back
+function growth(age, Rc) {   // 0 = just cut, 1 = tall again
+  if (age >= Rc) return 1;
+  if (age <= Rc - 1) return 0.5 * Math.pow(Math.max(0, age) / Math.max(1, Rc - 1), 1.6);
+  return 0.5 + 0.5 * (age - (Rc - 1));       // the last step: it grows back
 }
 const mix = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
 
-function paint() {
+function paint(time) {
   pix.set(base);
   const put = (x, y, col, a) => {
     if (x < 0 || y < 0 || x >= bw || y >= bh) return;
@@ -481,24 +1026,59 @@ function paint() {
     else { pix[i] = pix[i] * (1 - a) + col[0] * a; pix[i + 1] = pix[i + 1] * (1 - a) + col[1] * a; pix[i + 2] = pix[i + 2] * (1 - a) + col[2] * a; pix[i + 3] = 255; }
   };
   const now = hist.length - 2 + m, entering = m < 0.5 && hist.length >= 2 ? hist[hist.length - 1] : -1;
-  LAWN.forEach((cell, k) => {
-    let at = cutAt[cell], d = cutDir[cell];
-    if (cell === entering) { at = prevCut[hist.length - 1]; d = prevDir[hist.length - 1]; }
-    const g = growth(now - at), X = B + (cell % COLS) * P, Y = B + ((cell / COLS) | 0) * P;
-    const tall = ((cell % COLS) + ((cell / COLS) | 0)) % 2 ? TALL_B : TALL_A;
-    if (g >= 1) {
-      for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) put(X + x, Y + y, tall);
-      for (const [tx, ty, light] of tufts[k]) { const tc = light ? TUFT_L : TUFT_D; put(X + tx, Y + ty, tc); put(X + tx, Y + ty + 1, tc); }
-      return;
+  for (const cell of LAWN) {
+    let at = cutAt[cell], d = cutDir[cell], kn = knocked[cell];
+    if (cell === entering) { at = prevCut[hist.length - 1]; d = prevDir[hist.length - 1]; kn = prevKnock[hist.length - 1]; }
+    const X = B + (cell % COLS) * P, Y = B + ((cell / COLS) | 0) * P, tn = tone[cell], dk = deco[cell];
+    const T = tn ? col => [col[0] * tn[0], col[1] * tn[1], col[2] * tn[2]] : col => col;
+    const tall = T(((cell % COLS) + ((cell / COLS) | 0)) % 2 ? COL.tallB : COL.tallA);
+    const never = at < -1e8 && !kn;
+    if (longG[cell] && !kn) {                      // long grass, with seed heads, still to be knocked down once
+      const lc = T(LONG), ld = T(LONG_D), ll = T(LONG_L);
+      for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) put(X + x, Y + y, (x + (y >> 2) * 2 + (cell & 1)) % 3 === 0 ? ld : lc);
+      for (const [tx, ty, light] of tufts[cell]) { put(X + tx, Y + ty, light ? ll : ld); put(X + tx, Y + ty + 1, ll); if (light) put(X + tx, Y + ty - 1, SEEDHEAD); }
+    } else {
+      const g = growth(now - at, RC[cell]);
+      if (g >= 1) {
+        for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) put(X + x, Y + y, tall);
+        for (const [tx, ty, light] of tufts[cell]) { const tc = T(light ? COL.tuftL : COL.tuftD); put(X + tx, Y + ty, tc); put(X + tx, Y + ty + 1, tc); }
+        for (const [dx, dy] of dk.daisies) { put(X + dx, Y + dy, DAISY_C); put(X + dx - 1, Y + dy, DAISY); put(X + dx + 1, Y + dy, DAISY); put(X + dx, Y + dy - 1, DAISY); put(X + dx, Y + dy + 1, DAISY); }
+      } else {
+        const light = d === 0 || d === 1, horiz = d === 0 || d === 2;
+        const s1 = mix(T(light ? COL.cutL : COL.cutD), tall, g), s2 = mix(T(light ? COL.cutL2 : COL.cutD2), tall, g);
+        for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) put(X + x, Y + y, ((horiz ? y : x) % 3 === 1) ? s2 : s1);
+        if (g > 0.4) {
+          const f = Math.min(1, (g - 0.4) / 0.6);
+          for (const [tx, ty, lt] of tufts[cell]) { put(X + tx, Y + ty + 1, T(lt ? COL.tuftL : COL.tuftD), f); if (f > 0.6) put(X + tx, Y + ty, T(lt ? COL.tuftL : COL.tuftD), f); }
+        }
+      }
     }
-    const light = d === 0 || d === 1, horiz = d === 0 || d === 2;
-    const s1 = mix(light ? CUT_L : CUT_D, tall, g), s2 = mix(light ? CUT_L2 : CUT_D2, tall, g);
-    for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) put(X + x, Y + y, ((horiz ? y : x) % 3 === 1) ? s2 : s1);
-    if (g > 0.4) {
-      const f = Math.min(1, (g - 0.4) / 0.6);
-      for (const [tx, ty, lt] of tufts[k]) { put(X + tx, Y + ty + 1, lt ? TUFT_L : TUFT_D, f); if (f > 0.6) put(X + tx, Y + ty, lt ? TUFT_L : TUFT_D, f); }
+    if (never) for (const [lx, ly, lc, two] of dk.leaves) { put(X + lx, Y + ly, lc); if (two) put(X + lx + 1, Y + ly, lc); else put(X + lx, Y + ly + 1, lc); }
+    if (RC[cell] !== R) for (const [dx, dy] of dk.drops) put(X + dx, Y + dy, DROP, 0.8);
+    if (target && target[cell] >= 0 && state === "play") {   // the design: a small swatch of the shade to mow, until it is mown that way
+      const mc = T(target[cell] ? COL.cutL : COL.cutD), g = growth(now - at, RC[cell]);
+      if (!(g < 0.5 && shadeOf(d) === target[cell])) {
+        if (g >= 0.5 && target[cell]) for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) put(X + x, Y + y, mc, 0.2);
+        for (let y = 2; y <= 7; y++) for (let x = 2; x <= 7; x++) put(X + x, Y + y, (x === 2 || y === 2 || x === 7 || y === 7) ? COL.hedgeD : mc);
+      }
     }
-  });
+  }
+  // sprinklers: a head flush with the lawn, and a slow turning spray
+  for (const s of sprinklers) {
+    const sx = B + s.x * P, sy = B + s.y * P;
+    for (let y = -2; y <= 1; y++) for (let x = -2; x <= 1; x++) {
+      const rim = x === -2 || x === 1 || y === -2 || y === 1;
+      if (rim && (x === -2 || x === 1) && (y === -2 || y === 1)) continue;
+      put(sx + x, sy + y, rim ? [70, 74, 78] : [176, 180, 184]);
+    }
+    if (state === "play") {
+      const a0 = reduceMotion ? 0.8 : time / 1400;
+      for (let k = 0; k < 3; k++) {
+        const a = a0 + k * 2.09;
+        for (let r = 4; r <= 12; r += 2) put(Math.round(sx - 0.5 + Math.cos(a) * r), Math.round(sy - 0.5 + Math.sin(a) * r), [214, 236, 250], 0.75 - r * 0.03);
+      }
+    }
+  }
   // the mower, between its last two cells
   const a = hist.length >= 2 ? hist[hist.length - 2] : hist[0], b = hist[hist.length - 1];
   const fx = (a % COLS) + ((b % COLS) - (a % COLS)) * m, fy = ((a / COLS) | 0) + (((b / COLS) | 0) - ((a / COLS) | 0)) * m;
@@ -511,13 +1091,18 @@ function paint() {
     if (pass === 0) put(MX + x + 1, MY + y + 1, SHADOW, SHADOW[3]);
     else put(MX + x, MY + y, MOWER_COL[ch]);
   }
+  if (PL.season === "evening") {                   // low warm light: everything a little golden
+    for (let i = 0; i < pix.length; i += 4) {
+      pix[i] = pix[i] * 0.94 + 22; pix[i + 1] = pix[i + 1] * 0.86 + 8; pix[i + 2] = pix[i + 2] * 0.72 + 10;
+    }
+  }
   offCtx.putImageData(img, 0, 0);
 }
 
 function draw(time) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
-  paint();
+  paint(time);
   const k = c / P;
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, ox - B * k, oy - B * k, bw * k, bh * k);
