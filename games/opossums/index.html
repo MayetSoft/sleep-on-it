@@ -10,6 +10,8 @@
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="icon" href="../../icon-192.png">
 <link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<script>document.title = sleepLang.tr("Opossums", "Opossums");</script>
 <style>
   html, body { margin: 0; height: 100%; background: #161b2e; overflow: hidden;
     touch-action: none; -webkit-user-select: none; user-select: none;
@@ -17,7 +19,7 @@
   canvas { position: fixed; inset: 0; display: block; touch-action: none; }
   button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
     color: #e3e7f6; background: #222943; border: 1px solid #56608a; border-radius: 6px;
-    width: 104px; height: 46px; cursor: pointer; }
+    min-width: 104px; height: 46px; padding: 0 14px; cursor: pointer; }
   button:active { background: #1a2036; }
   button:focus-visible, #home:focus-visible { outline: 2px solid #e3e7f6; outline-offset: 3px; }
   #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px;
@@ -26,8 +28,9 @@
     font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #98a1c4; }
   #rules { position: fixed; margin: 0; text-align: center; font: 13px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
     color: #b7bfdc; }
+  #rules > span, #rules > span > span { display: block; text-wrap: balance; }
   #tools { position: fixed; display: flex; justify-content: space-between; }
-  #tools button { width: auto; padding: 0 14px; font-size: 13px; color: #b7bfdc; }
+  #tools button { min-width: 0; padding: 0 14px; font-size: 13px; color: #b7bfdc; }
   #rulesBtn { background: none; border-color: transparent; padding: 0 4px !important; }
   #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; }
   .hidden { display: none !important; }
@@ -36,11 +39,11 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<a id="home" href="../../index.html">‹ all games</a>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
 <div id="lvl"></div>
-<p id="rules" class="hidden">one opossum in every row, every column and every colour.<br>opossums never touch, not even at a corner.<br>one tap: a leaf (no opossum here). two taps: an opossum.<br>drag across cells to lay many leaves.</p>
-<div id="tools"><button id="rulesBtn">rules</button><button id="undo">undo</button></div>
-<div id="end" class="hidden"><button id="next">next</button></div>
+<p id="rules" class="hidden"><span class="en"><span>one opossum in every row, every column and every colour.</span><span>opossums never touch, not even at a corner.</span><span>one tap: a leaf (no opossum here). two taps: an opossum.</span><span>drag across cells to lay many leaves.</span></span><span class="fr"><span>un opossum par ligne, par colonne et par couleur.</span><span>les opossums ne se touchent jamais, même par un coin.</span><span>un appui&nbsp;: une feuille (pas&nbsp;d’opossum). deux&nbsp;: un opossum.</span><span>glissez sur les cases pour poser plusieurs feuilles.</span></span></p>
+<div id="tools"><button id="rulesBtn"><span class="en">rules</span><span class="fr">règles</span></button><button id="undo"><span class="en">undo</span><span class="fr">annuler</span></button></div>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
 <script>
 "use strict";
 // ---------- puzzle core ----------

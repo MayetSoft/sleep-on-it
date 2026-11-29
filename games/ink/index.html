@@ -10,6 +10,8 @@
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="icon" href="../../icon-192.png">
 <link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<script>document.title = sleepLang.tr("Ink", "Encre");</script>
 <style>
   html, body { margin: 0; height: 100%; background: #070d18; overflow: hidden;
     touch-action: manipulation; -webkit-user-select: none; user-select: none;
@@ -17,7 +19,7 @@
   canvas { position: fixed; inset: 0; display: block; }
   button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
     color: #d6e2f2; background: #0f1a2b; border: 1px solid #34506f; border-radius: 6px;
-    width: 104px; height: 46px; padding: 0; cursor: pointer; }
+    min-width: 104px; height: 46px; padding: 0 14px; cursor: pointer; }
   button:active { background: #0a1220; }
   button:focus-visible { outline: 2px solid #d6e2f2; outline-offset: 2px; }
   button:disabled { opacity: .4; cursor: default; }
@@ -26,20 +28,20 @@
   #home:focus-visible { outline: 2px solid #d6e2f2; outline-offset: -4px; }
   #lvl { position: fixed; height: 28px; line-height: 28px; font: 13px ui-monospace, Menlo, Consolas, monospace;
     letter-spacing: .08em; color: #9fb2cc; }
-  #speed { position: fixed; width: 56px; height: 44px; font-size: 13px; }
-  #undo, #empty { position: fixed; width: 96px; }
+  #speed { position: fixed; min-width: 0; width: 56px; padding: 0; height: 44px; font-size: 13px; }
+  #undo, #empty { position: fixed; min-width: 0; width: 96px; padding: 0; }
   #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; }
   .hidden { display: none !important; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<a id="home" href="../../index.html">‹ all games</a>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
 <div id="lvl"></div>
 <button id="speed">1×</button>
-<button id="undo">undo</button>
-<button id="empty">empty</button>
-<div id="end" class="hidden"><button id="next">next</button></div>
+<button id="undo"><span class="en">undo</span><span class="fr">annuler</span></button>
+<button id="empty"><span class="en">empty</span><span class="fr">vider</span></button>
+<div id="end" class="hidden"><button id="next"></button></div>
 <script>
 "use strict";
 // ---------- settings ----------
@@ -389,7 +391,7 @@ function update(dt) {             // dt in seconds
       } else { state = "lost"; endTimer = 0; }
     }
   } else if (state !== "play" && endBox.classList.contains("hidden") && (endTimer += dt) > 0.8) {
-    nextBtn.textContent = state === "won" ? "next" : "again";
+    nextBtn.textContent = state === "won" ? sleepLang.tr("next", "suivant") : sleepLang.tr("again", "recommencer");
     endBox.classList.remove("hidden");
   }
 }
@@ -511,9 +513,14 @@ function draw() {
   ghostA += ((state === "won" ? 0 : 0.7) - ghostA) * 0.06;            // the target fades once the tank matches it
   if (ghostA > 0.01) { ctx.globalAlpha = ghostA; ctx.drawImage(ghostCv, tx, ty, tw, th); ctx.globalAlpha = 1; }
   if (level <= 2 && !drops.length) {                                   // a quiet word on the first levels
-    ctx.fillStyle = "#8fa3c0"; ctx.font = "13px ui-monospace, Menlo, Consolas, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("tap the water to let ink fall", tx + tw / 2, ty + th * 0.2);
-    ctx.fillText("match the dotted clouds", tx + tw / 2, ty + th * 0.2 + 22);
+    const hint = [sleepLang.tr("tap the water to let ink fall", "touchez l’eau pour verser l’encre"),
+      sleepLang.tr("match the dotted clouds", "reproduisez les nuages pointillés")];
+    const mono = "px ui-monospace, Menlo, Consolas, monospace";
+    ctx.fillStyle = "#8fa3c0"; ctx.font = "13" + mono; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const wide = Math.max(...hint.map(t => ctx.measureText(t).width));      // a smaller size on a narrow tank
+    if (wide > tw - 16) ctx.font = Math.max(10, Math.floor(13 * (tw - 16) / wide)) + mono;
+    ctx.fillText(hint[0], tx + tw / 2, ty + th * 0.2);
+    ctx.fillText(hint[1], tx + tw / 2, ty + th * 0.2 + 22);
   }
   if (dirty) {
     paintInk(sumFields(drops), inkImg); inkCv.getContext("2d").putImageData(inkImg, 0, 0);

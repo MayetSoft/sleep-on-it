@@ -10,6 +10,8 @@
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="icon" href="../../icon-192.png">
 <link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<script>document.title = sleepLang.tr("Watching paint dry", "Regarder la peinture sécher");</script>
 <style>
   html, body { margin: 0; height: 100%; background: #2b1f19; overflow: hidden;
     touch-action: manipulation; -webkit-user-select: none; user-select: none;
@@ -28,9 +30,9 @@
   #speed { top: calc(8px + env(safe-area-inset-top)); right: 12px; height: 28px; padding: 0 12px; font-size: 13px; }
   #dryer { background: transparent; padding: 0; }
   #dryer:active { background: rgba(0,0,0,.15); }
-  #next { width: 104px; padding: 0; }
+  #next { min-width: 104px; padding: 0 14px; transform: translateX(-50%); }
   #hint { position: fixed; left: 12px; right: 12px; text-align: center;
-    font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; color: #b8a189; }
+    font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; color: #b8a189; text-wrap: balance; }
   #safe { position: fixed; top: 0; height: env(safe-area-inset-top); width: 1px; visibility: hidden; }
   .hidden { display: none !important; }
 </style>
@@ -38,14 +40,14 @@
 <body>
 <canvas id="c"></canvas>
 <div id="safe"></div>
-<a id="home" href="../../index.html">‹ all games</a>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
 <div id="lvl"></div>
-<button id="speed" aria-label="speed">1×</button>
-<button id="undo">undo</button>
-<button id="restart">restart</button>
-<button id="dryer" aria-label="hairdryer" title="hairdryer"></button>
-<button id="next" class="hidden">next</button>
-<div id="hint" class="hidden">paint the faint mural. later coats cover earlier ones; let each coat dry.</div>
+<button id="speed">1×</button>
+<button id="undo"><span class="en">undo</span><span class="fr">annuler</span></button>
+<button id="restart"><span class="en">restart</span><span class="fr">effacer</span></button>
+<button id="dryer"></button>
+<button id="next" class="hidden"><span class="en">next</span><span class="fr">suivant</span></button>
+<div id="hint" class="hidden"><span class="en">paint the faint mural. later coats cover earlier ones; let each coat dry.</span><span class="fr">peignez la fresque pâle. chaque couche recouvre les précédentes&nbsp;; <span style="white-space: nowrap">laissez-la sécher.</span></span></div>
 <script>
 "use strict";
 // ---------- settings ----------
@@ -80,6 +82,9 @@ const restartBtn = document.getElementById("restart");
 const dryerBtn = document.getElementById("dryer");
 const nextBtn = document.getElementById("next");
 const hint = document.getElementById("hint");
+speedBtn.setAttribute("aria-label", sleepLang.tr("speed", "vitesse"));
+dryerBtn.setAttribute("aria-label", sleepLang.tr("hairdryer", "sèche-cheveux"));
+dryerBtn.title = sleepLang.tr("hairdryer", "sèche-cheveux");
 const safeProbe = document.getElementById("safe");
 const SPEEDS = [1, 2, 3, 5];
 let speedIdx = 0;
@@ -380,7 +385,7 @@ function layout() {
   W = innerWidth; H = innerHeight; dpr = Math.min(3, window.devicePixelRatio || 1);
   safeTop = safeProbe.offsetHeight || 0;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
-  const n = L.shapes.length, g = 10, top = safeTop + 46, hintH = level === 1 ? 46 : 12, ctrl = 48;
+  const n = L.shapes.length, g = 10, top = safeTop + 46, hintH = level === 1 ? sleepLang.tr(46, 64) : 12,   /* the French hint takes a third line */ ctrl = 48;
   wide = W > H * 1.05 && W >= 640;
   let ww, cw, perRow, x0;
   if (!wide) {
@@ -428,7 +433,7 @@ function layout() {
   }
   if (!wide) { hint.style.left = wall.x + "px"; hint.style.right = (W - wall.x - wall.w) + "px"; }
   sc = wall.w / WU;
-  nextBtn.style.left = (wall.x + wall.w / 2 - 52) + "px";
+  nextBtn.style.left = (wall.x + wall.w / 2) + "px";
   nextBtn.style.top = (wall.y + wall.h / 2 - 22) + "px";
   lvlLabel.style.right = (12 + speedBtn.offsetWidth + 14) + "px";
   makeLayers();
