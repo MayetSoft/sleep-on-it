@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#182033">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Shuffle</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #182033; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
+    color: #e6e9f4; background: #232d47; border: 1px solid #5a6890; border-radius: 6px;
+    min-width: 104px; height: 46px; padding: 0 16px; cursor: pointer; }
+  button:active { background: #1c2439; }
+  button:focus-visible, #home:focus-visible { outline: 2px solid #e6e9f4; outline-offset: 3px; }
+  #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #9ba6c4; text-decoration: none;
+    padding: 6px 0; }
+  #lvl { position: fixed; top: calc(14px + env(safe-area-inset-top)); right: 12px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #9ba6c4; }
+  #speed { position: fixed; top: calc(0px + env(safe-area-inset-top)); min-width: 44px; height: 44px; padding: 0 8px;
+    font-size: 13px; color: #b9c2dc; background: none; border-color: transparent; }
+  #hint { position: fixed; margin: 0; text-align: center; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #b9c2dc; }
+  .bin { position: fixed; display: flex; align-items: flex-start; justify-content: center; min-width: 0; height: auto;
+    padding: 9px 6px 0; background: transparent; border: 1.5px solid #4f5d82; border-radius: 16px;
+    font: 15px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: .01em; color: #dde3f2;
+    text-align: center; transition: border-color .7s ease, background-color .7s ease; }
+  .bin:active { background: rgba(255,255,255,0.03); }
+  .bin.miss { border-color: #d6a08f; background: rgba(214,160,143,0.07); transition: none; }
+  .bin span { display: block; pointer-events: none; }
+  #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+<button id="speed">1×</button>
+<div id="lvl"></div>
+<p id="hint" class="hidden"></p>
+<div id="bins"></div>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
+<script>
+"use strict";
+const tr = (en, fr) => (window.sleepLang ? sleepLang.tr(en, fr) : en);
+const LANG = window.sleepLang ? sleepLang.code : "en";
+
+// ---------- seeded random ----------
+let seed = 0;
+function rnd() { // mulberry32
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function seedFor(n) {
+  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+
+// ---------- the objects ----------
+// Each object: English name, French name, tags, picture.
+// Tags, one letter for the property and one for its value; a property is left out when its answer is unclear:
+//   P place      k kitchen, g garden, b bathroom, d desk, s seaside, f forest
+//   T touch      s soft, h hard           O origin   n natural, m made by people
+//   W weight     l lighter than a book, h heavier than a book
+//   F in water   f floats, s sinks        S shape    r round, a with corners
+//   H size       s fits in a hand, b bigger than a hand
+//   Y season     s summer, w winter       B worn     h on the head, a on the hands, f on the feet
+//   K kind       t toy, o tool, i musical instrument, c clothes, f fruit, v vegetable, d other food
+//   M material   w wood, m metal, f fabric, g glass, p paper
+//   C colour     r red, o orange, y yellow, g green, b blue, p purple, n brown, w white, s grey
+// Pictures are drawn on a 32 x 32 grid, as parts separated by "|". Each part is a palette letter, a mode, then an SVG path:
+//   (no mode) filled, with a dark outline     .  filled detail, kept inside the last outlined part
+//   :  filled, no outline                      -  thin line, kept inside the last outlined part
+//   ~  thin line with an outline               =  thick line with an outline
+// Shorthands in paths: O x y r (circle), o x y r (circle drawn the other way, to cut a hole),
+//   U x y rx ry [angle] (ellipse), B x y w h r (rounded box).
+const PAL = {
+  k: "#15121c", w: "#f3eee3", q: "#cbc6bd", Q: "#e0dbd2", c: "#ecdcb4", e: "#dcc08e", t: "#d29a5c", n: "#a8693a",
+  N: "#6b4227", r: "#e2604f", R: "#a8393a", m: "#cf7448", o: "#f0973f", y: "#f5cf4f", Y: "#c9982c", l: "#b9d667",
+  g: "#6fb35a", G: "#3e7a44", a: "#5cc3b8", x: "#bfe3ee", b: "#5b97e0", B: "#3a5aa6", v: "#9a74cc", V: "#674a94",
+  p: "#ef9ab3", s: "#bcc3cd", S: "#7f8898", d: "#565366", z: "#26314b",
+};
+const OBJ = [
+  // kitchen
+  ["teacup", "tasse", "Pk Th Om Hs Cb", "b=M22.5 13c5 0 5 7.5 0 7.5|wU16 25.5 12 2.6|bM7 11h16l-1.6 9.5a4 4 0 0 1-4 3.5h-4.8a4 4 0 0 1-4-3.5z|w.M7 14h16v1.6H7z"],
+  ["spoon", "cuillère", "Pk Th Om Wl Fs Mm Hs Cs", "s=M16 14V29|sU16 8.5 4.6 6|w.U14.5 7 1.2 2.4 15"],
+  ["fork", "fourchette", "Pk Th Om Wl Fs Mm Hs Cs", "s=M16 15V29|sM11 3H12.6V9H13.8V3H15.4V9H16.6V3H18.2V9H19.4V3H21V11A5 5 0 0 1 11 11Z"],
+  ["kettle", "bouilloire", "Pk Th Om Wh Hb Cs", "S=M10.5 11C10.5 4 21.5 4 21.5 11|sM9.8 16.5L4 11l1.6-1.6 5.4 4.4|sM7 27H25L22.5 11H9.5Z|S-M5 23.5h22|SO16 10.6 1.7"],
+  ["teapot", "théière", "Pk Th Om Hb Cr", "r=M23.5 13.5c5 0 6 8 0 9|rM9.5 16.5L3.5 11.5l1.6-1.6 5.8 4.2|rU16 18.5 9 8|w.M6 18h20v1.6H6z|rB12 9.6 8 2 1|rO16 8.4 1.7"],
+  ["saucepan", "casserole", "Pk Th Om Mm Hb Cs", "S=M25 14H31|sM5 12h20v9.5a4.5 4.5 0 0 1-4.5 4.5h-11A4.5 4.5 0 0 1 5 21.5z|sB3.5 10.5 23 2.6 1.3"],
+  ["whisk", "fouet", "Pk Th Om Wl Mm Cs", "s~M16 21C8 15 10 3 16 3S24 15 16 21|s~M16 21C12 14 12 4 16 3M16 21C20 14 20 4 16 3|S=M16 21V30"],
+  ["wooden spoon", "cuillère en bois", "Pk Th Om Wl Ff Mw Cn", "t=M16 14V29.5|tU16 8.5 4.8 6.5"],
+  ["rolling pin", "rouleau à pâtisserie", "Pk Th Om Ff Mw Hb Cn", "t=M2.5 16H8|t=M24 16H29.5|tB8 11.5 16 9 3.5|e.M8 13h16v1.2H8z"],
+  ["jam jar", "pot de confiture", "Pk Th Om Mg Hs Cr", "RB8 10 16 18 4|w.B10.5 15 11 7 1|wB9 5.5 14 5 1.5|r.O12 8 .9|r.O16 8 .9|r.O20 8 .9"],
+  ["egg", "œuf", "Pk On Kd Wl Hs Cw", "wM16 4C9.5 4 7 14 7 19a9 9 0 0 0 18 0C25 14 22.5 4 16 4z|Q.U21 22 5 7 -20"],
+  ["baguette", "baguette", "Pk Om Kd Ff Hb Cn", "tM4.5 25c-2-2-1-5 2-7L21.5 6.5c3-2 6-1 6.5 1.5s-1 4-3.5 5.5L10.5 26c-2 1.5-4.5 1-6-1z|N-M10 17.5l3 3M14.5 14l3 3M19 10.5l3 3"],
+  ["cheese", "fromage", "Pk Om Kd Sa Cy", "yM4 24V18L25.5 8 28 13V24z|Y-M4 18L28 13|Y.O9 21 1.8|Y.O16 18.5 1.3|Y.O21.5 21 1.7|Y.O24 15.5 1.1"],
+  ["bowl", "bol", "Pk Th Om Sr Cb", "bM4 14.5a12 11 0 0 0 24 0z|bU16 14.5 12 2.4|B.U16 14.5 10 1.5|w.M6 18h20v1.4H6z"],
+  ["plate", "assiette", "Pk Th Om Sr Hb Cw", "wO16 16 13|q.O16 16 9.5|w.O16 16 8.8"],
+  ["glass", "verre", "Pk Th Om Mg Hs", "xM8 5h16l-2 22.5H10z|b.M4 15h24v14H4z|w-M11 8l.8 6"],
+  ["bottle", "bouteille", "Pk Th Om Mg Cg", "gM13 3h6v5l3.5 4.5V27a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V12.5L13 8z|G.M12 3h8v2.5h-8z|c.B11 16 10 7 1"],
+  ["sieve", "passoire", "Pk Th Om Mm Cs", "S=M25 12.5L30.5 8|sM5 12h20a10 10 0 0 1-20 0z|S-M7 16h16M9 19.5h12M11 12v9M16 12v10M21 12v9"],
+  ["grater", "râpe", "Pk Th Om Mm Sa Cs", "s=M12 6.5C12 2 20 2 20 6.5|sM9.5 6h13l3.5 22.5h-20z|k.O12.5 11 1|k.O16 11 1|k.O19.5 11 1|k.O12 16 1|k.O16 16 1|k.O20 16 1|k.O11.5 21 1|k.O16 21 1|k.O20.5 21 1"],
+  ["ladle", "louche", "Pk Th Om Mm Cs", "s=M17.5 17L25 3.5|sM5 17h14a7 7 0 0 1-14 0z"],
+  ["coffee pot", "cafetière", "Pk Th Om Mm Cs", "S=M22 6c5 0 5 9 1 10|sM10 3H22L20 14L23 28H9L12 14Z|sM10.5 3.5L6 5l4.5 3z|S-M5 14h22|SO16 2.2 1.3"],
+  ["toaster", "grille-pain", "Pk Th Om Wh Hb Cs", "tB10 5 4.5 9 1.5|tB17.5 5 4.5 9 1.5|sB4 11 24 16 5|S.M4 22h24v6H4z|SB27 15 3.5 2.2 1"],
+  ["tea towel", "torchon", "Pk Ts Om Wl Mf", "wB7 4 18 24 1|b.M7 8h18v2.6H7zM7 14.7h18v2.6H7zM7 21.4h18V24H7zM11 4h2.6v24H11zM18.4 4H21v24h-2.6z"],
+  ["sugar cube", "morceau de sucre", "Pk Th Om Kd Wl Hs Sa Cw", "wM16 6l10 5v11l-10 5-10-5V11z|q.M16 16l10-5v11l-10 5z|Q.M16 16v11l-10-5V11z|q-M6 11l10 5 10-5M16 16v11"],
+  ["salt shaker", "salière", "Pk Th Om Hs Cw", "wM11 10.5h10l1.2 17H9.8z|sB11 5 10 5.5 1.5|k.O14 7.2 .7|k.O18 7.2 .7|k.O16 8.6 .7"],
+  ["pepper mill", "moulin à poivre", "Pk Th Om Mw Cn", "nM12 11h8l1 4-1 4 1.5 9h-11l1.5-9-1-4z|nM13 5.5h6l1.2 5.5h-8.4z|NO16 4.2 1.8"],
+  ["chopping board", "planche à découper", "Pk Th Om Ff Mw Hb Cn", "tB3 8 22 17 3|e.M3 11h22v1.2H3z|tB23 13 7 7 2.5|N.O27 16.5 1.3"],
+  ["oven glove", "gant de cuisine", "Pk Ts Om Mf Ba Cr", "rM10.5 19c-4.5 0-6.5-4-5.5-6.5s3.5 0 5.5 2|rM10 26V13c0-6 3-9.5 7-9.5s7 3.5 7 9.5v13z|R-M12 9l9 9M11 14l9 9M15 6l8 8|wB8.5 24.5 17 5.5 1.5"],
+  ["cake", "gâteau", "Pk Ts Om Kd Hb", "eB5 15 22 13 2|pM5 15h22v3.5c-2 2.5-3.5-1.5-5.5 1s-3.5-1.5-5.5 1-3.5-1.5-5.5 1-3.5-1.5-5.5-1z|G=M16.5 8.5l1.5-3.5|rO16 11 2.6"],
+  ["biscuit", "biscuit", "Pk Om Kd Wl Hs Sr Cn", "tO16 16 10.5|N.O11.5 12 1|N.O19 10.5 1|N.O21.5 17.5 1|N.O13 20.5 1|N.O16.5 15.5 1|N.O18 21.5 1"],
+  ["frying pan", "poêle", "Pk Th Om Hb Cs", "S=M22 16.5H31|SO13 16.5 10|d.O13 16.5 7.6"],
+  ["sponge", "éponge", "Pk Om Ts Wl Hs Ff Cy", "gB6 7 20 5 2|yB6 11 20 13 3|Y.O11 17 1.2|Y.O17.5 20 1|Y.O21 15.5 1.3|Y.O14 21.5 .8"],
+  ["cork", "bouchon", "Pk Om Wl Hs Ff Cn", "tM10 7.5h12l-1.5 19h-9z|e.U16 7.5 6 2|N.O13 13 .7|N.O18 16 .7|N.O14 20.5 .7|N.O18.5 22 .7"],
+  ["ice cube", "glaçon", "Pk Th Wl Hs Ff Sa", "xM16 6l10 5v11l-10 5-10-5V11z|w.M16 6l10 5-10 5-10-5z|b.M16 16l10-5v11l-10 5z"],
+  // garden
+  ["watering can", "arrosoir", "Pg Th Om Hb Cg", "g=M9.5 9C9.5 2 21 2 21 9|gB6 10 17 17 3|gM21.5 15.5L29 7.5l1.6 1.6-7.5 10z|G.O29.6 8.4 1.8"],
+  ["flowerpot", "pot de fleurs", "Pg Th Om Co", "G=M16 9V3.5|gU12.5 5.5 3.2 1.4 20|gU19.5 5.5 3.2 1.4 -20|mM8 12.5h16l-2 15H10z|mB6 8.5 20 5 1.5"],
+  ["trowel", "transplantoir", "Pg Th Om Ko", "t=M16 22.5V30|sM16 3c4.5 3 6.5 8 4.5 14l-1.2 4.5h-6.6L11.5 17C9.5 11 11.5 6 16 3z|S=M16 20.5v3"],
+  ["rake", "râteau", "Pg Th Om Ko Hb", "t=M16 30V12|s~M8 13v5.5M12 13v5.5M16 13v5.5M20 13v5.5M24 13v5.5|sB6 10 20 3.2 1.2"],
+  ["spade", "bêche", "Pg Th Om Ko Wh Hb", "t=M16 4.5V16|t=M12 4.5h8|sM10 15h12v8.5c0 3-3 6-6 7-3-1-6-4-6-7z"],
+  ["wheelbarrow", "brouette", "Pg Th Om Wh Hb Cr", "N=M21 17.5L30 13.5|N=M19.5 20l2.5 7|rM3.5 10h21l-4 11H8z|dO9 24 4.5|s.O9 24 1.6"],
+  ["garden gnome", "nain de jardin", "Pg Th Om", "bM9 20h14l1.5 9h-17z|cO16 15 4.2|wM11.6 16c0 7 8.8 7 8.8 0l-4.4 2z|rM16 1.5l6.5 12.5h-13z"],
+  ["birdhouse", "nichoir", "Pg Th Om Mw Ff Hb Sa", "tM8.5 13h15v15h-15z|k.O16 19 2.5|N=M16 23.5v3|rM5 14.5L16 4l11 10.5z"],
+  ["sunflower", "tournesol", "Pg On Hb Cy", "G=M16 19V31|gU20.5 26 4 1.7 -30|yO16 4.8 3.4|yO21.1 6.9 3.4|yO23.2 12 3.4|yO21.1 17.1 3.4|yO16 19.2 3.4|yO10.9 17.1 3.4|yO8.8 12 3.4|yO10.9 6.9 3.4|nO16 12 4.8"],
+  ["tulip", "tulipe", "Pg On Wl Cr", "G=M16 18V30|gU12 25 4.5 1.8 40|rM10 7l3 3 3-4 3 4 3-3v6a6 6 0 0 1-12 0z"],
+  ["daisy", "marguerite", "Pg On Wl Hs Ff Cw", "G=M16 18V30|wO16 7 2.9|wO20.3 9.5 2.9|wO20.3 14.5 2.9|wO16 17 2.9|wO11.7 14.5 2.9|wO11.7 9.5 2.9|yO16 12 3"],
+  ["rose", "rose", "Pg On Wl Cr", "G=M16 16v14|gU12 24 4 1.8 30|rO16 10 7|R-M16 6c-3 1-3 6 0 6s3-3 1-4M11 9c0 5 4 7 8 5M12 14c3 2 6 1 8-2"],
+  ["dandelion", "pissenlit", "Pg On Wl Ts Cw", "G=M16 17v13|wO16 10.5 8|q-M16 10.5V2.5M16 10.5l5.7-5.7M16 10.5h8M16 10.5l5.7 5.7M16 10.5l-5.7 5.7M16 10.5H8M16 10.5l-5.7-5.7|eO16 10.5 1.6"],
+  ["clover", "trèfle", "Pg On Wl Hs Cg", "G=M16 16c0 6 2 10 4.5 13.5|gO11.6 13 4.6|gO20.4 13 4.6|gO16 7 4.6|G.O16 7 1"],
+  ["snail shell", "coquille d'escargot", "Pg On Th Wl Hs Sr Cn", "eU9 23.5 5 3|tO17 15 9.5|N-M17 15c0-2 3-2 3 0s-2 5-5 5-6-3-6-6 3-8.5 7-8.5 9.5 3 9.5 8.5"],
+  ["bench", "banc", "Pg Th Om Wh Hb Mw Cn", "N=M7.5 9v19M24.5 9v19|tB4 8 24 3 1|tB4 12.5 24 3 1|tB3 18 26 3.5 1"],
+  ["seed packet", "sachet de graines", "Pg Om Mp Wl Hs Sa", "eB8 4.5 16 23 1.5|w.B10 7.5 12 11 1|N-M11 22h10M11 24.5h7|G=M16 16v3|yO16 13 3"],
+  ["lawnmower", "tondeuse", "Pg Th Om Wh Hb Cr", "N=M20 17.5 27 5|N=M24.5 5h5|rB3.5 14 19 8 3|dO8 23.5 3.6|s.O8 23.5 1.3|dO18.5 23.5 3.6|s.O18.5 23.5 1.3"],
+  // fruit and vegetables
+  ["strawberry", "fraise", "Kf On Wl Hs Ff Cr", "rM16 28.5C7 24.5 6 14 9 11c3-2 11-2 14 0 3 3 2 13.5-7 17.5z|y.O12 15 .7|y.O16 14 .7|y.O20 15 .7|y.O13.5 19.5 .7|y.O18.5 19.5 .7|y.O16 24 .7|gM8.5 11.5l3.5-3.5 2 2 2-4.5 2 4.5 2-2 3.5 3.5c-4 2.5-11 2.5-15 0z"],
+  ["pea pod", "cosse de petits pois", "Kv On Wl Hs Cg", "gM3.5 21C8 10 22 6 28.5 10c-4 8.5-16 13.5-25 11z|lO10.5 16.6 2.4|lO15.8 14 2.4|lO21 12 2.4"],
+  ["radish", "radis", "Kv On Wl Hs Cr", "gU12.5 6.5 2.2 5.2 -20|gU19.5 6.5 2.2 5.2 20|r~M16 23.5l.6 5.5|rO16 17 7|w.U16 23.5 4 2"],
+  ["carrot", "carotte", "Kv On Wl Hs Co", "gU13 6 1.7 4.6 -25|gU16.5 4.8 1.7 5 0|gU20 6 1.7 4.6 25|oM10 10h12l-5 19.5h-2z|N-M12 15h3M14.5 20h3M13.5 24.5h2"],
+  ["leek", "poireau", "Kv On Hb Cg", "gM13.5 15L8 3h3.6L16 13zM18.5 15 24 3h-3.6L16 13z|lB13 11 6 7 1|wB13 16 6 14 3|q-M14.5 28.5h3"],
+  ["cabbage", "chou", "Kv On Wh Hb Sr Cg", "gO16 17 11.5|lU16 17.5 7 8|G-M16 10v15M16 17.5l-5-5M16 17.5l5-5M16 22l-5-4M16 22l5-4"],
+  ["pumpkin", "citrouille", "On Wh Hb Sr Ff Co", "G=M16 9.5c0-3 1.5-5 3.5-6|oU9.5 18.5 6 8.5|oU22.5 18.5 6 8.5|oU16 18.5 6.5 9.5"],
+  ["potato", "pomme de terre", "Kv On Hs Fs", "eM5.5 17.5c0-6 6-9.5 12-9.5s9.5 3 9.5 8.5-5 9-11 9S5.5 23.5 5.5 17.5z|n.O12 14 .9|n.O19.5 13 .9|n.O16 20.5 .9|n.O22 19 .9"],
+  ["onion", "oignon", "Kv On Hs", "YM16 4c-1 4-9.5 7-9.5 15a9.5 9.5 0 0 0 19 0c0-8-8.5-11-9.5-15z|n-M16 7.5c-3.5 5-4.5 11-3 17M16 7.5c3.5 5 4.5 11 3 17|e~M13 28.5l-1 2M16 28.5v2M19 28.5l1 2"],
+  ["apple", "pomme", "Kf On Hs Sr Ff Cr", "N=M16 9c0-3 1-5 2-6|gU20.8 5.2 3 1.4 -30|rM16 9c-4-3-11-2-11 6s4 15.5 11 13.5c7 2 11-6.5 11-13.5s-7-9-11-6z|w.U10.5 13 1.3 2.4 20"],
+  ["cherries", "cerises", "Kf On Wl Hs Cr", "G~M10 19C12 12 16 6 20 3.5M22 19.5C21 13 21 8 20 3.5|gU23.5 5 3.2 1.4 -20|rO10 22 5|rO22 23 5|w.O20.5 21 1"],
+  ["plum", "prune", "Kf On Wl Hs Sr Cp", "N=M16 7.5c0-2 1-3.5 2.5-4.5|vU16 17.5 9 10|V-M16 8.5c-2.5 6-2.5 12 0 18"],
+  ["lemon", "citron", "Kf On Wl Hs Ff Cy", "yM3 16C5 6.5 27 6.5 29 16C27 25.5 5 25.5 3 16z|w.U11 12.5 3 1.2 -15"],
+  ["orange", "orange", "Kf On Hs Sr Ff Co", "G=M16 7V4.5|gU20 4.5 3 1.4 -20|oO16 17 10.5|Y.O12 14 .6|Y.O19 19.5 .6|Y.O14 21.5 .6|Y.O20 12.5 .6"],
+  ["banana", "banane", "Kf On Ff Cy", "yM6 6.5C6 20 18 27.5 28 16.5c1-1 .5-3-1.5-2.5C18.5 21 10 17 9.5 6z|NB5 3.5 4.6 3.6 1"],
+  ["grapes", "raisin", "Kf On Cp", "G=M16 6.5c0-3 2-4 3.5-4.5|gU21.5 4.5 3.6 1.6 -15|vO7.6 9 3|vO13.2 9 3|vO18.8 9 3|vO24.4 9 3|vO10.4 13.9 3|vO16 13.9 3|vO21.6 13.9 3|vO13.2 18.8 3|vO18.8 18.8 3|vO16 23.7 3"],
+  ["watermelon", "pastèque", "Kf On Wh Hb Ff Ys Cg", "gU16 17 13 10|G-M6 11c4 3 4 9 0 12M11.5 7.6c3 4 3 14.8 0 18.8M20.5 7.6c-3 4-3 14.8 0 18.8M26 11c-4 3-4 9 0 12|w.U10 12 2.5 1.2 -20"],
+  ["pineapple", "ananas", "Kf On Wh Hb Cy", "gU12 7.5 1.7 5 -25|gU20 7.5 1.7 5 25|gU16 5.5 1.8 6 0|YU16 20 7.5 10|N-M10 13l12 12M9 19l8 8M13 11l11 11M22 13 10 25M23 19l-8 8M19 11 8 22"],
+  ["peach", "pêche", "Kf On Hs Sr Co", "gU20.5 6.5 3.4 1.5 -25|oO16 17 10.5|p.U11 14 4 5|R-M16 8c-3.5 5-3.5 13 0 19"],
+  ["pear", "poire", "Kf On Hs Cg", "N=M16 6c0-2 1-3 2-4|lM16 6c-3 0-4 4-4 7s-6.5 4-6.5 10a10.5 8.5 0 0 0 21 0c0-6-6.5-7-6.5-10s-1-7-4-7z"],
+  // forest
+  ["mushroom", "champignon", "Pf On Wl Hs Cn", "cM12.5 18h7l1.5 10.5h-10z|nM3.5 18.5c0-8 6-12.5 12.5-12.5s12.5 4.5 12.5 12.5z|t.U12 11 2.5 1.5 -20"],
+  ["acorn", "gland", "Pf On Th Wl Hs Cn", "N=M16 9V4.5|tM10 15h12c0 7.5-3 12.5-6 12.5s-6-5-6-12.5z|NM8 15.5c0-5 4-7.5 8-7.5s8 2.5 8 7.5z|n-M10 12h12M9 14.5h14"],
+  ["pine cone", "pomme de pin", "Pf On Th Wl Hs Ff Cn", "nU16 17 8 11.5|N-M10 9l6 4 6-4M8.5 14l7.5 4 7.5-4M8.5 20l7.5 4 7.5-4M10.5 25.5l5.5 3 5.5-3"],
+  ["oak leaf", "feuille de chêne", "Pf On Wl Ff Cg", "G=M16 31v-5|gM16 27c-3 0-4-2.5-3-4-3 .5-5.5-1.5-3.5-4-3-.5-4-3-1.5-4.5-2-2-.5-4.5 1.5-4-1-3 1.5-5 4-3.5 0-3 2-5.5 2.5-5.5s2.5 2.5 2.5 5.5c2.5-1.5 5 .5 4 3.5 2-.5 3.5 2 1.5 4 2.5 1.5 1.5 4-1.5 4.5 2 2.5-.5 4.5-3.5 4 1 1.5 0 4-3 4z|G-M16 26V8"],
+  ["chestnut", "châtaigne", "Pf On Th Wl Hs Cn", "NM16 6c6 2 11.5 8.5 11.5 14.5a11.5 8 0 0 1-23 0C4.5 14.5 10 8 16 6z|e.U16 23.5 9 3|n.U11.5 13 1.6 3 30"],
+  ["twig", "brindille", "Pf On Th Wl Ff Cn", "n=M5 27L27 5|n=M13.5 18.5 9.5 10|n=M20 12l5 2|gU8.5 8.5 2.8 1.4 60|gU26 15 2.8 1.4 -10"],
+  ["log", "bûche", "Pf On Th Wh Hb Mw Ff Cn", "nB4 11 21 13 2|N-M8 14.5h9M7 20h11|tU25 17.5 4.2 6.5|N-U25 17.5 2.2 3.6"],
+  ["fern", "fougère", "Pf On Ff Hb Cg", "gU11.5 24 4.6 1.8 20|gU20.8 23.4 4.6 1.8 -20|gU12 18.4 4.1 1.6 20|gU20.6 17.8 4.1 1.6 -20|gU12.6 12.8 3.4 1.4 20|gU19.8 12.3 3.4 1.4 -20|gU13.8 7.6 2.5 1.1 20|gU18.6 7.2 2.5 1.1 -20|G=M16.5 30C17 22 17 12 15.8 4"],
+  ["bird's nest", "nid d'oiseau", "Pf On Wl Cn", "xU12 13 2.8 3.6|xU19 12.5 2.8 3.6|nM3.5 15.5c2 9 23 9 25 0z|N-M5 18h22M7.5 21.5h17"],
+  ["feather", "plume", "On Ts Wl Ff Cw", "wM24.5 3.5C14 6 8 14 8 24.5l2 1.2C19.5 23 26.5 12 24.5 3.5z|q-M14 14l4 2M12 18l4 1.5M17 10l4 2|q~M6.5 29 23 7"],
+  ["walnut", "noix", "On Th Wl Hs Sr Cn", "tO16 16 10.5|N-M16 5.5v21M10 10c4 3-2 9 2 12.5M22 10c-4 3 2 9-2 12.5"],
+  // seaside
+  ["seashell", "coquillage", "Ps On Th Wl Hs Fs", "pB13 25.5 6 4 1|pM16 27L5.5 11c3-4.5 7-6.5 10.5-6.5s7.5 2 10.5 6.5z|R-M16 26V5M16 26 10.5 6.5M16 26 21.5 6.5M16 26 7 9M16 26l9-17"],
+  ["starfish", "étoile de mer", "Ps On Wl Hs Co", "oM16 3l3.3 8.4 9 .6-6.9 5.8 2.2 8.8L16 21.8l-7.6 4.8 2.2-8.8L3.7 12l9-.6z|y.O16 10 .8|y.O16 14.5 .8|y.O12 13.2 .8|y.O20 13.2 .8"],
+  ["pebble", "galet", "Ps On Th Hs Fs Sr Cs", "sM4.5 18.5c0-6.5 6-9.5 12-9.5s11 3 11 9.5-5 7-11.5 7S4.5 24 4.5 18.5z|Q.U12 14.5 3.5 1.6 -12"],
+  ["beach bucket", "seau de plage", "Ps Om Ys Cr", "r=M9.5 10C9.5 2 22.5 2 22.5 10|rM6 10h20l-3 18H9z|y.M4 14h24v3H4z"],
+  ["beach ball", "ballon de plage", "Ps Om Kt Ff Sr Ys Wl Hb", "wO16 16 12|r.M16 16 16-4 33.3 6z|b.M16 16 33.3 26 16 36z|y.M16 16-1.3 26-1.3 6z|wO16 16 2"],
+  ["parasol", "parasol", "Om Ys Hb", "N=M16 9V30|rM3 14a13 10.5 0 0 1 26 0z|w.M16 14 3 6 8 1zM16 14 13.5-2h5zM16 14 24 1 29 6z"],
+  ["sunglasses", "lunettes de soleil", "Om Th Ys Wl Hs Bh", "r=M14 13.5h4|r=M3.5 13 1 10.5M28.5 13l2-2.5|rB3 10.5 12 9 4|d.B4.8 12.3 8.4 5.4 2.6|rB17 10.5 12 9 4|d.B18.8 12.3 8.4 5.4 2.6"],
+  ["sandal", "sandale", "Om Ys Bf Kc", "tM16 3c4 0 6.5 3.5 6.5 9 0 4-1 6-1 9 0 5-2 8-5.5 8s-5.5-3-5.5-8c0-3-1-5-1-9 0-5.5 2.5-9 6.5-9z|nB8 9 16 3.6 1.8|nB8.5 17 15 3.6 1.8"],
+  ["anchor", "ancre", "Ps Om Th Wh Fs Mm Hb Cs", "s=M16 7.5V27|s=M10.5 11.5h11|s=M5.5 19c0 5 4.5 8.5 10.5 8.5s10.5-3.5 10.5-8.5|sM3.5 21l2-5 2.5 4.5zM28.5 21l-2-5-2.5 4.5z|sO16 5 2.6"],
+  ["toy boat", "petit bateau", "Ps Om Kt Ff", "N=M16 4.5V20|wM17 5v14h8.5z|wM15 7.5V19H8.5z|rM3.5 20h25l-4 7H7.5z|y.M3 22.5h26v1.5H3z"],
+  ["rubber ring", "bouée", "Ps Om Ff Hb Sr Cr", "rO16 16 12 o16 16 6|w.M13.5 0h5v32h-5zM0 13.5h32v5H0z"],
+  ["ice cream", "cornet de glace", "Om Kd Ys Wl Hs", "tM9.5 15h13l-6.5 14z|N-M9 15l9 9M14 15l6 6M22.5 15l-9 9M18 15l-6 6|pO16 11.5 6.5|w.U13 9 1.5 2 30"],
+  ["flip-flop", "tong", "Om Ys Bf Kc Wl Ff Cb", "bM16 3c5 0 7.5 5 7.5 11s-2.5 15-7.5 15-7.5-7-7.5-15S11 3 16 3z|w=M10 14 16 8.5l6 5.5"],
+  ["straw hat", "chapeau de paille", "Om Ys Bh Kc Wl Cy", "yU16 21.5 14 5|yM9 21c0-12.5 14-12.5 14 0z|r.M8 17.5h16v3H8z"],
+  // bathroom
+  ["toothbrush", "brosse à dents", "Pb Om Th Wl Cb", "bB14 12 4.5 18 2.2|bB14 3 4.5 11 2.2|wB9.5 3.5 4.5 8 1|a.M9.5 5.5h4.5v1.2H9.5zM9.5 8.5h4.5v1.2H9.5z"],
+  ["soap", "savon", "Pb Om Wl Hs", "xO24 8 2.6|xO19.5 5 1.6|xO27.5 3.5 1.2|pB5 12 22 13 5|w.U12 16 4 1.5"],
+  ["towel", "serviette", "Pb Om Ts Mf Hb", "aB4 17 24 9 2|bB5 9 22 9 2|w.M5 14h22v1.4H5z"],
+  ["rubber duck", "canard en plastique", "Pb Om Kt Ff Wl Hs Cy", "yU14 21 10 7|yO20 11.5 5.5|k.O21.5 10 1|oM24.5 11.5l6 1-5 3.2z"],
+  ["comb", "peigne", "Pb Om Th Wl", "r~M6.5 14v8M9 14v8M11.5 14v8M14 14v8M16.5 14v8M19 14v8M21.5 14v8M24 14v8M26.5 14v8|rB4 9.5 25 6 2"],
+  ["hairbrush", "brosse à cheveux", "Pb Om Th Wl", "tB13.5 17 5 13 2.5|tU16 11 8 9|N.O12 8 .8|N.O16 6 .8|N.O20 8 .8|N.O12 12 .8|N.O16 10.5 .8|N.O20 12 .8|N.O14 15 .8|N.O18 15 .8|N.O16 14 .8"],
+  ["toothpaste", "dentifrice", "Pb Om Wl Cw", "wM8 4.5h16l-3 19.5H11z|b.M4 10h24v5H4z|bB13 24 6 4.5 1"],
+  ["hand mirror", "miroir", "Pb Om Th", "t=M16 22v8|tO16 13 9.5|xO16 13 7|w.U12.5 10 1.6 3 35"],
+  // desk
+  ["pencil", "crayon", "Pd Om Th Wl Ff Mw Cy", "yM6 23 22 7l3 3L9 26z|eM6 23l3 3-5 2z|k.M3 26h3v4H3z|pM22 7l2-2a2.1 2.1 0 0 1 3 3l-2 2z"],
+  ["eraser", "gomme", "Pd Om Wl Hs Sa", "pB5 11 22 10 2|b.M5 11h9v10H5z"],
+  ["ruler", "règle", "Pd Om Th Wl Sa Cy", "yB2 12 28 8 1|k-M5 12v3M8 12v2M11 12v3M14 12v2M17 12v3M20 12v2M23 12v3M26 12v2"],
+  ["paperclip", "trombone", "Pd Om Th Wl Hs Fs Mm Cs", "s~M12.5 23V8.5a3.5 3.5 0 0 1 7 0V24a5.5 5.5 0 0 1-11 0V11"],
+  ["envelope", "enveloppe", "Pd Om Wl Mp Sa Cw", "wB4 8 24 16.5 1.5|q-M4.5 9 16 18l11.5-9|r.B21 10.5 4.5 5 .5"],
+  ["stamp", "timbre", "Pd Om Wl Hs Mp Sa", "wB8 5 16 22 .5|rB10.5 7.5 11 17 .5|y.O16 13.5 3|g.M10 20l4-4 3 3 4-3v9H10z"],
+  ["book", "livre", "Pd Om Th Mp Sa Hb Cb", "wB9 5 18 24 1.5|bB5 4 19 24 2|B.M5 4h3.2v24H5z|y.B11.5 9 9 4 .5"],
+  ["notebook", "carnet", "Pd Om Mp Sa Cr", "rB7 5 20 23 2|w.B12 9 11 4 .5|s=M5 8.5h4M5 12.5h4M5 16.5h4M5 20.5h4M5 24.5h4"],
+  ["scissors", "ciseaux", "Pd Om Th Wl Fs Ko", "s=M9.5 3 20 21|s=M22.5 3 12 21|rO10 25 3.8 o10 25 1.9|rO22 25 3.8 o22 25 1.9|SO16 14.1 1.2"],
+  ["stapler", "agrafeuse", "Pd Om Th", "dB4 20 24 5.5 2|rM4 18.5h21c2 0 3-1 3-3v-1.5c-1-1-2-1-3-1L4 16z"],
+  ["desk lamp", "lampe de bureau", "Pd Om Th Hb", "dB7 26 13 3.5 1.2|g=M13.5 26 9.5 15.5l9-7|gM17.5 4.5l9.5 5.5-4 6.5-8.5-5.5z|y.M20 15l6-9 4 3z"],
+  ["globe", "globe", "Pd Om Th Hb Sr Cb", "N=M16 29v-3.5M10.5 29h11|N~M5.5 15a10.5 10.5 0 0 0 21 0|bO16 15 9|g.M10 9c3 0 4 3 3 5.5s-4 2-5 5c-2-3-1-8.5 2-10.5zM18.5 13.5c3-1 5 1 5 4.5s-3 4-5 3-1-6.5 0-7.5z"],
+  ["paintbrush", "pinceau", "Pd Om Th Wl Ff Ko", "t=M5.5 27.5 18.5 14.5|sM17.5 15.5l4-4 3 3-4 4z|bM21 11.5l4-4c2-1.5 4.5.5 3.5 3l-4 4z"],
+  ["magnifying glass", "loupe", "Pd Om Th Wl Ko", "N=M20 20l8.5 8.5|sO13.5 13.5 9|xO13.5 13.5 6.6|w.U11 11 1.6 2.8 40"],
+  ["pencil sharpener", "taille-crayon", "Pd Om Th Wl Hs Mm Sa Cs", "sB8 10 16 12 1.5|k.O12.5 16 2.5|S.M17 12h5v8h-5z"],
+  ["drawing pin", "punaise", "Pd Om Th Wl Hs", "s=M16 18.5v10.5|rU16 17 9 3|rB12 8 8 9 2|rU16 7.5 6.5 2.8"],
+  // around the house
+  ["alarm clock", "réveil", "Om Th Cr", "s=M9.5 26 7 29.5M22.5 26l2.5 3.5|sO8.5 7.5 3.6|sO23.5 7.5 3.6|rO16 17 11|wO16 17 8.5|k-M16 17v-5.5M16 17l3.6 2.2"],
+  ["candle", "bougie", "Om Wl Ff Cw", "k=M16 9.5v3|wB11 12 10 17 1.5|yM16 2.5c3 4 3 7.5 0 7.5s-3-3.5 0-7.5z|o.U16 8 1 1.8"],
+  ["key", "clé", "Om Th Wl Fs Mm Hs Cy", "Y=M14.5 15.5 28 27|Y=M23 22.5l3-3M26 25.5l2.5-2.5|YO10 11 6.5 o10 11 2.6"],
+  ["padlock", "cadenas", "Om Th Fs Mm Hs", "s=M10 15V10a6 6 0 0 1 12 0v5|yB6 14 20 15 3|k.O16 20 2|k.M15 21h2v4h-2z"],
+  ["coin", "pièce", "Om Th Wl Fs Mm Hs Sr Cy", "YO16 16 11|y.O16 16 8.6|Y-M13 12.5h6M11.5 16h9M13 19.5h6"],
+  ["button", "bouton", "Om Th Wl Hs Sr Cr", "rO16 16 11|R.O16 16 8.2|r.O16 16 7|k.O13 13 1.5|k.O19 13 1.5|k.O13 19 1.5|k.O19 19 1.5"],
+  ["thimble", "dé à coudre", "Om Th Wl Hs Mm Fs Ba Cs", "sM9 28V14a7 9 0 0 1 14 0v14z|S.O13 13 .8|S.O16 10.5 .8|S.O19 13 .8|S.O13 17 .8|S.O16 15 .8|S.O19 17 .8|S.O13 21 .8|S.O16 19 .8|S.O19 21 .8|S.M4 24.5h24V30H4z"],
+  ["spool of thread", "bobine de fil", "Om Wl Hs Cr", "tB8 4.5 16 4.5 1|tB8 23 16 4.5 1|rB10 9 12 14 0|R-M10 12.5h12M10 16h12M10 19.5h12"],
+  ["ball of wool", "pelote de laine", "Om Ts Wl Hs Sr Cp", "v~M24 25c3 2.5 5 2.5 6.5 1|vO16 16 11|V-M8 9c6 2 12 8 14 16M6 15c6 0 12 5 14 12M10 6c5 3 12 8 16 18M24 7c-3 5-6 12-8 19"],
+  ["chair", "chaise", "Om Th Wh Hb Mw Cn", "N=M10 4v12M22 4v12|tB8.5 3 15 4.5 1.5|N=M10 19v10M22 19v10|tB7 15 18 4 1"],
+  ["armchair", "fauteuil", "Om Wh Hb Cr", "N=M7 25v4M25 25v4|rB6 5 20 17 4|rB7 16.5 18 7 2|rB3 13 6 13 2.5|rB23 13 6 13 2.5"],
+  ["cushion", "coussin", "Om Ts Hb Mf", "pM5 6c4 2 18 2 22 0-2 4-2 16 0 20-4-2-18-2-22 0 2-4 2-16 0-20z|R-M8 9l3 3M24 9l-3 3M8 23l3-3M24 23l-3-3|k.O16 16 1.2"],
+  ["wall clock", "horloge", "Om Th Sr Hb", "nO16 16 12.5|wO16 16 10|k.O16 7 .9|k.O16 25 .9|k.O7 16 .9|k.O25 16 .9|k-M16 16V9.5M16 16l5 3"],
+  ["light bulb", "ampoule", "Om Th Wl Hs Mg Cy", "sB11.5 21.5 9 6.5 1.5|S-M11.5 24h9M11.5 26h9|yM16 3a9 9 0 0 1 5 16.5V22h-10v-2.5A9 9 0 0 1 16 3z|w.U12.5 9 1.6 2.6 30|Y-M14 19.5l1-5 1 2 1-2 1 5"],
+  ["basket", "panier", "Om Hb Cn", "N=M7 14C7 3 25 3 25 14|tM4 13h24l-3 15.5H7z|N-M5 17.5h22M5.5 21.5h21M6.5 25.5h19M10 13v16M16 13v16M22 13v16"],
+  ["picture frame", "cadre", "Om Th Sa Mw", "tB5 6 22 20 1|bB8.5 9.5 15 13 0|g.M8 23l5-7 4 4 3-3 4 6z|y.O19.5 13 2"],
+  ["clothes peg", "pince à linge", "Om Th Wl Hs Mw Ff Cn", "tB11.5 3 4.5 26 1.8|tB16 3 4.5 26 1.8|sB10.5 13 11 4 1.5"],
+  ["coat hanger", "cintre", "Om Th Wl Mw", "s~M16 13v-2.5c0-2 3-2 3-4.5S17.5 3 16 3s-3 1-3 3|t=M4 24h24L16 13z"],
+  ["suitcase", "valise", "Om Th Wh Hb Sa Cn", "N=M12 9.5V6h8v3.5|nB4 9 24 18 3|N.M10 9h2.2v18H10zM19.8 9H22v18h-2.2z"],
+  ["ring", "bague", "Om Th Wl Hs Fs Mm Ba Cy", "YO16 19.5 8 o16 19.5 5.5|bM16 4l4.5 4.5L16 13l-4.5-4.5z|w.M16 4l2 2-2 2z"],
+  ["glasses", "lunettes", "Om Th Wl Hs Bh", "n=M14 15h4|n=M4.5 14 1 11M27.5 14l3-3|x:O9 15 4.5|x:O23 15 4.5|nO9 15 5.2 o9 15 4|nO23 15 5.2 o23 15 4"],
+  ["matchbox", "boîte d'allumettes", "Om Wl Hs Sa Mp Ff", "eB5 10 22 14 1.5|r.B5 10 5 14 0|w.B12.5 13 11 8 1|yO18 17 2"],
+  ["barrel", "tonneau", "Om Th Wh Hb Mw Ff Cn", "nM8 4h16c3.5 6 3.5 18 0 24H8C4.5 22 4.5 10 8 4z|N-M12 4v24M16 4v24M20 4v24|S.M3 8h26v2.6H3zM3 21.4h26V24H3z"],
+  ["crate", "cagette", "Om Mw Hb Sa Cn Ff", "tB4 9 24 17 1|N-M4 14.5h24M4 20h24|N.M4 9h3v17H4zM25 9h3v17h-3z"],
+  ["ticket", "ticket", "Om Wl Hs Mp Sa Cy", "yM4 9h24v4a3 3 0 0 0 0 6v4H4v-4a3 3 0 0 0 0-6z|Y-M11 9v14|N-M14 13.5h10M14 17.5h7"],
+  ["paper bag", "sac en papier", "Om Wl Mp Hb Cn", "tM6 10h20l-1.2 18.5H7.2z|N.M6 10l3 3.5h14l3-3.5z"],
+  ["map", "carte", "Om Wl Mp Hb", "eM4 8l8-3 8 3 8-3v19l-8 3-8-3-8 3z|g.M3 15c3 0 5 4 8 2s5 2 8-1 5 2 10 0v13H3z|b-M5 10c4 2 6 0 9 2s6 4 12 2|N-M12 5v19M20 8v19|r.O22 12 1.3"],
+  ["hourglass", "sablier", "Om Th Mg", "tB7 3 18 3.2 1|xM9 6.2h14c0 6-6 7-6 9.8s6 3.8 6 9.8H9c0-6 6-7 6-9.8S9 12.2 9 6.2z|e.M12 10.5h8L16 16zM10.5 25.6c1-3 4.5-4 5.5-4s4.5 1 5.5 4z|tB7 25.8 18 3.2 1"],
+  ["umbrella", "parapluie", "Om Hb Cb", "N~M16 14v12c0 3-4.5 3-4.5 0|N=M16 4V1.5|bM3 15.5a13 12 0 0 1 26 0c-2-2-4.5-2-6.5 0-2-2-4.5-2-6.5 0-2-2-4.5-2-6.5 0-2-2-4.5-2-6.5 0z"],
+  ["cactus", "cactus", "Cg", "gM13 15H9.5c-1 0-2-1-2-2V9c0-2 3-2 3 0v3H13zM19 13h2.5v-3c0-2 3-2 3 0v4c0 1-1 2-2 2H19z|gB13 5 6 18.5 3|G-M16 8v13|mM9.5 22h13l-2 8h-9z"],
+  ["bucket", "seau", "Om Th Mm Hb Cs", "s=M8.5 11C8.5 2 23.5 2 23.5 11|sM5 10h22l-3 18H8z|S.M3 14h26v2H3zM3 22h26v2H3z"],
+  ["broom", "balai", "Om Hb", "t=M23 2 15.5 18|yM10 17.5l7.5 2 2 10-15-4z|r.M9 18l9 2.5v2l-9-2.5z|Y-M7 24l3 1M10 26l3 1M13 27.5l3 1"],
+  ["lantern", "lanterne", "Om Th", "N=M16 2v3.5|dB10.5 5.5 11 3 1|dM10 8h12l-1 2v14l1 2H10l1-2V10z|y.M12.5 10h7v14h-7z|dB9 26 14 3 1"],
+  ["bicycle", "vélo", "Om Th Wh Hb Fs Cr", "dO8 22 6 o8 22 4.6|dO24 22 6 o24 22 4.6|r=M8 22 13 12h9l2 10M8 22h9.5L13 12M17.5 22 22 12|r=M11 10.5h4M22 12l-1-3.5h3.5"],
+  ["crown", "couronne", "Om Th Bh Cy", "yM5 24V10l5.5 6L16 7l5.5 9L27 10v14z|r.O16 19 1.7|b.O10 20 1.4|b.O22 20 1.4"],
+  // clothes
+  ["sock", "chaussette", "Om Ts Wl Mf Bf Kc Cr", "rM12.5 4h9v14l-3 9c-1 3-4 4-7 3s-7-2-6-6l7-6z|w.M10 4h14v3.5H10z|w.O7 27.5 4.5|w.O21.5 24.5 3.5"],
+  ["mitten", "moufle", "Om Ts Wl Mf Ba Kc Yw Cb", "bM10.5 19c-4.5 0-6.5-4-5.5-6.5s3.5 0 5.5 2|bM10 29V13c0-6 3-9.5 7-9.5s7 3.5 7 9.5v16z|w.M4 24h22v6H4z"],
+  ["scarf", "écharpe", "Om Ts Mf Kc Yw Hb Cg", "gM6 7c4 4.5 16 4.5 20 0l1.2 4.5c-5 5-17.5 5-22.5 0z|g~M16.5 28v2.5M18.5 28v2.5M20.5 28v2.5|gM15.5 12h6v16h-6z|w.M15.5 17h6v2h-6zM15.5 22h6v2h-6z"],
+  ["bobble hat", "bonnet", "Om Ts Wl Mf Kc Yw Bh Cb", "wO16 5.5 3.6|bM5 24c0-10 5-15 11-15s11 5 11 15z|B-M9 14v8M13 11v11M19 11v11M23 14v8|wB4 22 24 6 2"],
+  ["wellington boot", "botte", "Om Bf Kc Hb Cy", "yM10 3h10v18l7 3c2 1 2 5-1 5H10z|Y.M8 26h22v4H8z|Y.M10 3h10v2.5H10z"],
+  ["slipper", "chausson", "Om Ts Bf Kc Mf Wl", "pM4 22c0-6 10-9 15-9s10 3 10 9v4H4z|w.U11 16 7 4.5|w.O14 12.6 3|R-M4 24h25"],
+  ["glove", "gant", "Om Ts Wl Ba Kc Cn", "tM9 28.5V17l-3.5-5c-1-2 1.5-4 3-2l2.5 3V8c0-2 3-2 3 0v6.5V5.5c0-2 3-2 3 0v9V6.5c0-2 3-2 3 0v8V9.5c0-2 3-2 3 0v19z|n.M8 25h16v4H8z"],
+  ["cap", "casquette", "Om Bh Kc Wl Cr", "RO16 8.6 1.5|rM14 19.5h16c0 2-2 3-4 3H14z|rM5 21c0-8 4.5-12.5 11-12.5S27 13 27 21z|R-M16 9v12"],
+  ["jumper", "pull", "Om Ts Mf Kc Yw Hb Cg", "gM10 5h12l7.5 6-3 5-3.5-2.5V29H9V13.5L5.5 16 2.5 11z|G.M12.5 4c1 2.5 6 2.5 7 0z|G.M8 26.5h16V29H8z|G-M16 12v12"],
+  ["hot water bottle", "bouillotte", "Om Ts Yw Hb Cr", "rB13 2.5 6 5.5 1|rB6 7 20 22 5|R-M9 13h14M9 17h14M9 21h14M9 25h14"],
+  ["sledge", "luge", "Om Th Yw Wh Hb Cr", "N=M5 25.5h21c3 0 4.5-2 4.5-4.5|N=M9.5 20v5.5M21.5 20v5.5|rB4 15.5 22 4.5 1.2"],
+  ["snowman", "bonhomme de neige", "Yw Hb Cw", "wO16 22.5 8|wO16 11.5 5.5|k.O14 10.5 .9|k.O18 10.5 .9|o.M16 12l4.5 1-4.5 1.2z|r=M11.5 16.5h9|dB12 2.5 8 5 1|d=M9.5 7.5h13"],
+  ["ice skate", "patin à glace", "Om Th Yw Bf Hb Cw", "s=M4 28h22c2 0 3.5-1 3.5-3|N=M8 24v4M22 24v4|wM8 4h7.5v13l8.5 3c2 1 2 4 0 4H8z|k-M10 8l4 1M10 11l4 1M10 14l4 1"],
+  ["snow globe", "boule à neige", "Om Th Yw Mg", "xO16 14 10.5|w.M3 18h26v12H3z|w.O11 9 .8|w.O20 7.5 .8|w.O23 13 .7|w.O13 5.5 .7|w.O8 13 .6|gM16 7.5l4 10h-8z|nB7.5 22 17 7 1.5"],
+  // toys
+  ["kite", "cerf-volant", "Om Kt Wl Hb Sa", "q~M16 26c-3 1.5 3 3 0 5|rM16 3l8.5 9-8.5 14-8.5-14z|y.M16 3 7.5 12H16zM16 12h8.5L16 26z|N-M16 3v23M7.5 12h17"],
+  ["spinning top", "toupie", "Om Kt Th Wl Hs", "N=M16 2v6|rM3.5 13c0-3 6-5 12.5-5s12.5 2 12.5 5L16 29.5z|w.M2 12.5h28v3H2z"],
+  ["yo-yo", "yo-yo", "Om Kt Th Hs Wl Sr Cb", "q~M16 17C16 11 19 6 21 2|bO16 18 10|B.M5 17h22v2H5z|w.O16 18 2"],
+  ["teddy bear", "ours en peluche", "Om Kt Ts Hb Mf Cn", "tU16 26 8 5.5|tO9 7.5 3.5|tO23 7.5 3.5|tO16 13.5 8|e.U16 17 3.5 2.5|k.O13 11.5 1|k.O19 11.5 1|k.U16 16 1.3 .9"],
+  ["dice", "dé", "Om Th Hs Wl Sa Cw", "wB6 6 20 20 4|k.O11 11 2|k.O16 16 2|k.O21 21 2"],
+  ["marble", "bille", "Om Kt Th Hs Wl Sr Fs Mg Cb", "bO16 16 10|a.M4 13c4-4 8 4 12 0s8 4 12 0v8H4z|w.U12 11 2.6 1.6 -30"],
+  ["tennis ball", "balle de tennis", "Om Wl Hs Sr Ff", "lO16 16 11|w-M7 8c5 3.5 5 12.5 0 16M25 8c-5 3.5-5 12.5 0 16"],
+  ["wooden block", "cube en bois", "Om Kt Th Hs Wl Sa Mw Ff", "rM16 6l10 5v11l-10 5-10-5V11z|R.M16 16l10-5v11l-10 5z|y.M16 16v11l-10-5V11z|k-M6 11l10 5 10-5M16 16v11"],
+  ["toy car", "petite voiture", "Om Kt Th Hs Wl Cr", "rM3.5 22v-5.5l4.5-1 3-5.5h10.5l4 5.5 3.5 1v5.5z|x.M12.5 11.5h3.6v4h-5.6zM18 11.5h3.2l2.8 4h-6z|dO10 22.5 3.2|dO23 22.5 3.2"],
+  ["puzzle piece", "pièce de puzzle", "Om Kt Wl Hs Cb", "bM6 9h6.5c-1.5-5.5 8.5-5.5 7 0H26v6.5c5.5-1.5 5.5 8.5 0 7V29h-6.5c1.5-5.5-8.5-5.5-7 0H6v-6.5c5.5 1.5 5.5-8.5 0-7z"],
+  ["balloon", "ballon de baudruche", "Om Kt Wl Ff Cr", "q~M16 23c-2.5 3 2.5 5 0 8|rM14.5 23h3l1 2.2h-5z|rM16 3c6 0 9.5 5 9.5 10S20.5 23 16 23s-9.5-5-9.5-10S10 3 16 3z|w.U12 9 1.5 2.8 25"],
+  ["paper boat", "bateau en papier", "Om Kt Wl Mp Ff Hs Cw", "wM9 19.5l7-15 7 15z|q.M16 4v16h8z|wM3 19h26l-5 7.5H8z"],
+  // music
+  ["drum", "tambour", "Om Ki Hb Cr", "t=M20.5 2.5 16.5 9.5|t=M28 5.5l-6.5 4.5|rM5 11v13c0 3 5 5.5 11 5.5s11-2.5 11-5.5V11z|w-M5 13.5l5.5 14 5.5-16 5.5 16 5.5-14|wU16 11 11 4"],
+  ["recorder", "flûte à bec", "Om Ki Th Wl Cw", "wB12.5 27 7 3.5 1.5|wM14 2h4l.5 26h-5z|k.O16 9 .9|k.O16 13 .9|k.O16 17 .9|k.O16 21 .9|k.B14.6 4 2.8 1.2 .4"],
+  ["guitar", "guitare", "Om Ki Hb Mw Cn", "tO16 23.5 7.5 O16 14.5 5.5|k.O16 19.5 2.2|N.M13 26h6v1.6h-6z|N=M16 15V3.5|NB13.8 1 4.4 5 1"],
+  ["bell", "clochette", "Om Th Hs Mm Fs Cy", "Y=M16 3.5v3|YO16 26 2.6|yM8.5 24c0-4 2-4.5 2-10.5a5.5 5.5 0 0 1 11 0c0 6 2 6.5 2 10.5z|yB6.5 23 19 3.2 1.6"],
+  ["harmonica", "harmonica", "Om Ki Th Hs Wl Mm Sa Cs Fs", "sB3 11 26 10 2|d.B3 14 26 4 0|s.M7 14h1v4H7zM10 14h1v4h-1zM13 14h1v4h-1zM16 14h1v4h-1zM19 14h1v4h-1zM22 14h1v4h-1zM25 14h1v4h-1z"],
+  ["triangle", "triangle", "Om Ki Th Wl Mm Sa Cs Fs", "s~M14 7.5 4.5 26h23L17.5 6|s=M24 9.5l4.5-6"],
+  ["trumpet", "trompette", "Om Ki Th Mm Hb Cy", "y~M8 15.5c0 5.5 13 5.5 13 0|y=M3 15.5h18|yM20 15.5l9-6v12z|yB9 9.5 2.4 6 1|yB12.5 9.5 2.4 6 1|yB16 9.5 2.4 6 1"],
+  ["xylophone", "xylophone", "Om Ki Hb", "rB3.5 6 5 21 1|oB10 8 5 17 1|yB16.5 10 5 13 1|gB23 12 5 9 1|t=M5 29l20-6|tO26 22.5 2"],
+  ["tambourine", "tambourin", "Om Ki Sr Hb", "eO16 16 9|tO16 16 11.5 o16 16 9|sO16 4.5 2|sO26 12.5 2|sO22.6 25.3 2|sO9.4 25.3 2|sO6 12.5 2"],
+  // tools
+  ["hammer", "marteau", "Om Ko Th Fs", "t=M16 30V10|sM8 4.5h14c2 0 3 2 3 4h-3v3.5H8z"],
+  ["screwdriver", "tournevis", "Om Ko Th Wl Fs", "s=M16 3.5v15|rB12 17 8 13 3.5|R-M14.5 20v7M17.5 20v7"],
+  ["saw", "scie", "Om Ko Th Hb", "sM3 21.5 22 12v10l-1.5 1.5-1.5-1.5-1.5 1.5-1.5-1.5-1.5 1.5-1.5-1.5-1.5 1.5-1.5-1.5-1.5 1.5-1.5-1.5-1.5 1.5-1.5-1.5-1.5 1.5-1.5-1.5z|tM21 10h7.5c1 0 2 1 2 2v8.5c0 1-1 2-2 2H21z|k.B24 13 3.2 6.5 1.6"],
+  ["spanner", "clé plate", "Om Ko Th Mm Fs Cs", "s=M9.5 22.5 22.5 9.5|sO24 8 5|z.M24 8 29 7 25 3z|sO8 24 5|z.M8 24 3 25 7 29z"],
+  ["nail", "clou", "Om Th Wl Hs Fs Mm Cs", "sM15 8h2v18l-1 3.5-1-3.5z|sB10 4.5 12 4 1.2"],
+  ["screw", "vis", "Om Th Wl Hs Fs Mm Cs", "sM13 9h6v15l-3 5-3-5z|S-M13 12l6-1.5M13 15l6-1.5M13 18l6-1.5M13 21l6-1.5|sB10 4.5 12 5 2|S-M13.5 7h5"],
+  ["pliers", "pince", "Om Ko Th Fs", "r=M14 18 9 30|r=M18 18l5 12|sM14 18l-2.5-14h3.2L17 16zM18 18l2.5-14h-3.2L15 16z|SO16 17 2.4"],
+  ["tape measure", "mètre ruban", "Om Ko Th Hs Cy", "y=M24 23.5h6|k~M26 21.5v4M29 21.5v4|yB4 8 20 20 6|sO14 18 4.5|S.O14 18 1.5"],
+  ["brick", "brique", "Om Th Wh Fs Sa", "mM4 13h18v12H4z|tM4 13l6-5h18l-6 5z|RM22 13l6-5v12l-6 5z"],
+  ["horseshoe", "fer à cheval", "Om Th Fs Mm Cs", "sM6 27V14a10 10 0 0 1 20 0v13h-5V14a5 5 0 0 0-10 0v13z|k.O8.5 16 .8|k.O23.5 16 .8|k.O9 22 .8|k.O23 22 .8|k.O11 9.5 .8|k.O21 9.5 .8"],
+  ["nut", "écrou", "Om Th Wl Hs Fs Mm Sa Cs", "sM10 6h12l6 10-6 10H10L4 16z o16 16 4.2|S-M10 6l2 3h8l2-3"],
+];
+
+// ---------- pictures: parsing and drawing ----------
+const f2 = v => +v.toFixed(2);
+function expand(path) {          // turns the O, o, U and B shorthands into plain SVG path commands
+  return path.replace(/([OoUB])([^A-Za-z]*)/g, (all, cmd, args) => {
+    const a = (args.match(/-?\d*\.?\d+/g) || []).map(Number);
+    if (cmd === "O" || cmd === "o") {
+      const [x, y, r] = a, s = cmd === "O" ? 1 : 0;
+      return `M${f2(x - r)} ${y}A${r} ${r} 0 1 ${s} ${f2(x + r)} ${y}A${r} ${r} 0 1 ${s} ${f2(x - r)} ${y}Z`;
+    }
+    if (cmd === "U") {
+      const [x, y, rx, ry, rot = 0] = a, t = rot * Math.PI / 180, dx = rx * Math.cos(t), dy = rx * Math.sin(t);
+      return `M${f2(x - dx)} ${f2(y - dy)}A${rx} ${ry} ${rot} 1 1 ${f2(x + dx)} ${f2(y + dy)}A${rx} ${ry} ${rot} 1 1 ${f2(x - dx)} ${f2(y - dy)}Z`;
+    }
+    const [x, y, w, h, r = 0] = a;
+    return `M${f2(x + r)} ${y}h${f2(w - 2 * r)}a${r} ${r} 0 0 1 ${r} ${r}v${f2(h - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${r}` +
+      `h${f2(2 * r - w)}a${r} ${r} 0 0 1 ${-r} ${-r}v${f2(2 * r - h)}a${r} ${r} 0 0 1 ${r} ${-r}Z`;
+  });
+}
+function parseArt(art) {
+  return art.split("|").map(s => {
+    const mode = ".:~=-".includes(s[1]) ? s[1] : "f";
+    return { col: PAL[s[0]], mode, path: new Path2D(expand(s.slice(mode === "f" ? 1 : 2))) };
+  });
+}
+function parseTags(s) { const t = {}; for (const w of s.split(/\s+/)) if (w) t[w[0]] = w[1]; return t; }
+const OBJECTS = OBJ.map(([en, fr, tags, art], i) => ({ i, en, fr, tag: parseTags(tags), art, parts: null }));
+const INK = PAL.k, OUTLINE = 2.3;
+// draws object o with its 32 x 32 grid scaled to size pixels, centred on (cx, cy)
+function drawArt(c, o, cx, cy, size, rot) {
+  if (!o.parts) o.parts = parseArt(o.art);
+  const k = size / 32;
+  c.save();
+  c.translate(cx, cy); if (rot) c.rotate(rot); c.scale(k, k); c.translate(-16, -16);
+  c.lineJoin = "round"; c.lineCap = "round";
+  let last = null;
+  for (const p of o.parts) {
+    if (p.mode === "f") {
+      c.strokeStyle = INK; c.lineWidth = OUTLINE; c.stroke(p.path);
+      c.fillStyle = p.col; c.fill(p.path); last = p.path;
+    } else if (p.mode === ":") {
+      c.fillStyle = p.col; c.fill(p.path);
+    } else if (p.mode === "." || p.mode === "-") {
+      c.save(); if (last) c.clip(last);
+      if (p.mode === ".") { c.fillStyle = p.col; c.fill(p.path); }
+      else { c.strokeStyle = p.col; c.lineWidth = 1.1; c.stroke(p.path); }
+      c.restore();
+    } else {
+      const w = p.mode === "=" ? 2.6 : 1.4;
+      c.strokeStyle = INK; c.lineWidth = w + OUTLINE; c.stroke(p.path);
+      c.strokeStyle = p.col; c.lineWidth = w; c.stroke(p.path);
+    }
+  }
+  c.restore();
+}
+
+// ---------- the ways of sorting ----------
+// Each way of sorting has two or three boxes. of(object, language) gives the box an object belongs in, or -1 when the
+// answer is unclear for that object: such objects never appear in a level sorted that way.
+function byTag(id, tier, dim, bins) {
+  return { id, tier, bins: bins.map(([en, fr]) => ({ en, fr })),
+    of: o => { const v = o.tag[dim]; if (!v) return -1; for (let b = 0; b < bins.length; b++) if (bins[b][2].includes(v)) return b; return -1; } };
+}
+function firstLetter(o, lang) {
+  return (lang === "fr" ? o.fr : o.en).toLowerCase().replace(/œ/g, "o").replace(/æ/g, "a")
+    .normalize("NFD").replace(/[̀-ͯ]/g, "")[0];
+}
+function byLetter(id, tier, bins) {   // bins: [en, fr, letters]
+  return { id, tier, bins: bins.map(([en, fr]) => ({ en, fr })),
+    of: (o, lang) => { const c = firstLetter(o, lang); for (let b = 0; b < bins.length; b++) if (bins[b][2].includes(c)) return b; return -1; } };
+}
+const KITCHEN = ["kitchen", "cuisine", "k"], GARDEN = ["garden", "jardin", "g"], BATHROOM = ["bathroom", "salle de bains", "b"],
+  DESK = ["desk", "bureau", "d"], SEASIDE = ["seaside", "bord de mer", "s"], FOREST = ["forest", "forêt", "f"],
+  WOOD = ["wood", "bois", "w"], METAL = ["metal", "métal", "m"], FABRIC = ["fabric", "tissu", "f"], GLASS = ["glass", "verre", "g"],
+  PAPER = ["paper", "papier", "p"], TOY = ["toy", "jouet", "t"], TOOL = ["tool", "outil", "o"], MUSIC = ["music", "musique", "i"],
+  RED = ["red", "rouge", "r"], GREEN = ["green", "vert", "g"], YELLOW = ["yellow", "jaune", "y"], BLUE = ["blue", "bleu", "b"],
+  BROWN = ["brown", "marron", "n"], GREY = ["grey", "gris", "s"], WHITE = ["white", "blanc", "w"];
+const PROPS = [
+  // tier 0: two boxes, plain everyday answers
+  byTag("kitchen-garden", 0, "P", [KITCHEN, GARDEN]),
+  byTag("summer-winter", 0, "Y", [["summer", "été", "s"], ["winter", "hiver", "w"]]),
+  byTag("fruit-vegetable", 0, "K", [["fruit", "fruit", "f"], ["vegetable", "légume", "v"]]),
+  byTag("soft-hard", 0, "T", [["soft", "mou", "s"], ["hard", "dur", "h"]]),
+  byTag("seaside-forest", 0, "P", [SEASIDE, FOREST]),
+  byTag("red-green", 0, "C", [RED, GREEN]),
+  byTag("yellow-blue", 0, "C", [YELLOW, BLUE]),
+  // tier 1: a little more thought, or three plain boxes
+  byTag("round-corners", 1, "S", [["round", "rond", "r"], ["with corners", "avec des coins", "a"]]),
+  byTag("natural-made", 1, "O", [["natural", "naturel", "n"], ["made by people", "fabriqué", "m"]]),
+  byTag("hand", 1, "H", [["fits in a hand", "tient dans la main", "s"], ["bigger than a hand", "plus grand que la main", "b"]]),
+  byTag("kitchen-bathroom-garden", 1, "P", [KITCHEN, BATHROOM, GARDEN]),
+  byTag("head-hands-feet", 1, "B", [["on the head", "sur la tête", "h"], ["on the hands", "aux mains", "a"], ["on the feet", "aux pieds", "f"]]),
+  byTag("wood-metal", 1, "M", [WOOD, METAL]),
+  byTag("toy-tool", 1, "K", [TOY, TOOL]),
+  byTag("desk-kitchen", 1, "P", [DESK, KITCHEN]),
+  byTag("red-yellow-green", 1, "C", [RED, YELLOW, GREEN]),
+  byTag("clothes-food-toy", 1, "K", [["clothes", "vêtements", "c"], ["food", "à manger", "fvd"], TOY]),
+  // tier 2: subtler properties
+  byTag("floats-sinks", 2, "F", [["floats", "flotte", "f"], ["sinks", "coule", "s"]]),
+  byTag("lighter-heavier", 2, "W", [["lighter than a book", "plus léger qu'un livre", "l"], ["heavier than a book", "plus lourd qu'un livre", "h"]]),
+  byTag("wood-metal-fabric", 2, "M", [WOOD, METAL, FABRIC]),
+  byLetter("a-m", 2, [["starts with a to m", "initiale de a à m", "abcdefghijklm"], ["starts with n to z", "initiale de n à z", "nopqrstuvwxyz"]]),
+  byTag("toy-tool-music", 2, "K", [TOY, TOOL, MUSIC]),
+  byTag("glass-paper", 2, "M", [GLASS, PAPER]),
+  byTag("seaside-forest-garden", 2, "P", [SEASIDE, FOREST, GARDEN]),
+  byTag("brown-grey-white", 2, "C", [BROWN, GREY, WHITE]),
+  // tier 3: subtler properties with three boxes
+  byTag("desk-bathroom-kitchen", 3, "P", [DESK, BATHROOM, KITCHEN]),
+  byTag("wood-metal-glass", 3, "M", [WOOD, METAL, GLASS]),
+  byTag("fabric-paper-metal", 3, "M", [FABRIC, PAPER, METAL]),
+  byLetter("a-e-o-z", 3, [["starts with a to e", "initiale de a à e", "abcde"], ["starts with f to o", "initiale de f à o", "fghijklmno"], ["starts with p to z", "initiale de p à z", "pqrstuvwxyz"]]),
+  byTag("glass-paper-fabric", 3, "M", [GLASS, PAPER, FABRIC]),
+  byTag("kitchen-garden-desk", 3, "P", [KITCHEN, GARDEN, DESK]),
+];
+
+// ---------- levels ----------
+// Level n always sorts the same objects the same way. Every object in a level has one clear box in both languages,
+// so every level can be finished by construction; a wrong choice only sends the object back to be tried again.
+const TOTAL = 120;
+const tierOf = lv => lv <= 10 ? 0 : lv <= 30 ? 1 : lv <= 65 ? 2 : 3;
+const hardLevel = lv => lv > 4 && lv % 5 === 0;         // every fifth level: a subtler way of sorting and two more objects
+const countFor = lv => Math.round(10 + 9 * (lv - 1) / (TOTAL - 1)) + (hardLevel(lv) ? 2 : 0);
+function makePlan() {
+  const plan = [null], recent = [];
+  let before = new Set();
+  for (let lv = 1; lv <= TOTAL; lv++) {
+    seed = seedFor(lv);
+    const t = tierOf(lv);
+    let prop;
+    if (lv === 1) prop = PROPS[0];
+    else {
+      const pool = PROPS.filter(p => hardLevel(lv) ? p.tier === Math.min(3, t + 1) : p.tier === t || p.tier === t - 1);
+      let fresh = pool.filter(p => !recent.includes(p.id));
+      if (!fresh.length) fresh = pool.filter(p => p.id !== recent[recent.length - 1]);
+      const weighted = fresh.flatMap(p => p.tier === t ? [p, p] : [p]);   // the level's own tier comes up more often
+      prop = weighted[ri(0, weighted.length - 1)];
+    }
+    recent.push(prop.id); while (recent.length > 4) recent.shift();
+    const nb = prop.bins.length;
+    const all = OBJECTS.filter(o => prop.of(o, "en") >= 0 && prop.of(o, "fr") >= 0);
+    const want = Math.min(countFor(lv), all.length);
+    const avail = { en: [], fr: [] };
+    for (const l of ["en", "fr"]) for (let b = 0; b < nb; b++) avail[l][b] = all.filter(o => prop.of(o, l) === b).length;
+    // deal the objects out box by box, keeping the boxes roughly even, then mix them
+    let pick = null;
+    for (let pass = 0; pass < 2 && !pick; pass++) {
+      const cands = pass === 0 ? all.filter(o => !before.has(o.i)) : all;   // objects from the previous level wait a turn
+      if (cands.length < want) continue;
+      const minPer = want >= 14 ? 3 : 2, maxPer = Math.ceil(want * (nb === 2 ? 0.65 : 0.5));
+      for (let a = 0; a < 300 && !pick; a++) {
+        const groups = prop.bins.map((_, b) => shuffle(cands.filter(o => prop.of(o, "en") === b)));
+        const n = groups.map(() => 0);
+        for (let left = want; left > 0; left--) {
+          let best = -1, bk = 1e9;
+          for (let b = 0; b < nb; b++) {
+            if (n[b] >= groups[b].length) continue;
+            const key = n[b] + rnd() * 1.5;
+            if (key < bk) { bk = key; best = b; }
+          }
+          if (best < 0) break;
+          n[best]++;
+        }
+        const p = shuffle(groups.flatMap((g, b) => g.slice(0, n[b])));
+        if (p.length < want) continue;
+        const ok = ["en", "fr"].every(l => {
+          const c = new Array(nb).fill(0);
+          for (const o of p) c[prop.of(o, l)]++;
+          return c.every((v, b) => v >= Math.min(minPer, avail[l][b])) && Math.max(...c) <= Math.max(maxPer, ...n);
+        });
+        if (ok) pick = p;
+      }
+    }
+    plan.push({ prop, objs: pick.map(o => o.i) });
+    before = new Set(plan[lv].objs);
+  }
+  return plan;
+}
+const PLAN = makePlan();
+
+// ---------- dom ----------
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const binsBox = document.getElementById("bins");
+const endBox = document.getElementById("end");
+const nextBtn = document.getElementById("next");
+const lvlLabel = document.getElementById("lvl");
+const speedBtn = document.getElementById("speed");
+const hint = document.getElementById("hint");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+hint.textContent = tr("picture each object as it drifts in, then tap the box where it belongs, or drag it there.",
+  "imaginez chaque objet qui arrive, puis touchez la boîte où il va, ou faites-le glisser dedans.");
+
+const store = {
+  get(k) { try { return localStorage.getItem("shuffle." + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem("shuffle." + k, v); } catch (e) {} },
+};
+const SPEEDS = [1, 2, 3, 5];
+let speedIdx = Math.max(0, SPEEDS.indexOf(+store.get("speed")));
+speedBtn.textContent = SPEEDS[speedIdx] + "×";
+speedBtn.setAttribute("aria-label", tr("speed", "vitesse"));
+
+// ---------- timings, in seconds at 1× ----------
+const IN = 2.8, GO = 1.2, PAUSE = 0.7, NUDGE = 1.5, BACK = 0.7;
+
+// ---------- level state ----------
+let level = Math.min(TOTAL, Math.max(1, parseInt(store.get("level"), 10) || 1));
+let plan, prop, binEls = [], binCount, placed, k, cur, nextAt, state, clock = 0, dirty = true;
+let W, H, dpr, cx, cy, R, nameY, binRects = [], slots = [], slotSize = [];
+
+function newLevel(lv) {
+  level = lv;
+  plan = PLAN[lv]; prop = plan.prop;
+  lvlLabel.textContent = lv + " / " + TOTAL;
+  binsBox.textContent = ""; binEls = [];
+  prop.bins.forEach((b, i) => {
+    const el = document.createElement("button");
+    el.className = "bin";
+    const s = document.createElement("span"); s.textContent = tr(b.en, b.fr); el.appendChild(s);
+    el.addEventListener("click", () => choose(i));
+    binsBox.appendChild(el); binEls.push(el);
+  });
+  binCount = prop.bins.map(() => 0);
+  for (const i of plan.objs) binCount[prop.of(OBJECTS[i], LANG)]++;
+  placed = []; k = 0; cur = null; state = "play"; nextAt = clock + 0.4;
+  let done = 0;
+  try { const b = JSON.parse(store.get("board")); if (b && b.lv === lv && b.k > 0 && b.k < plan.objs.length) done = b.k; } catch (e) {}
+  for (; k < done; k++) { const o = OBJECTS[plan.objs[k]], b = prop.of(o, LANG); placed.push({ o, b, slot: placed.filter(p => p.b === b).length }); }
+  endBox.classList.add("hidden");
+  hint.classList.toggle("hidden", lv !== 1);
+  layout();
+}
+
+function spawn() {
+  const o = OBJECTS[plan.objs[k]];
+  cur = { o, ph: "in", t0: clock, side: k % 2 ? 1 : -1, x: cx, y: cy, s: 1 };
+}
+
+// ---------- layout ----------
+function layout() {
+  W = innerWidth; H = innerHeight; dpr = Math.min(window.devicePixelRatio || 1, 3);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+  const colW = Math.min(W - 24, 640), left = Math.round((W - colW) / 2), nb = binEls.length, gap = 10;
+  const binH = Math.round(Math.max(170, Math.min(H * 0.36, 320)));
+  const binTop = H - binH - 18, bw = (colW - gap * (nb - 1)) / nb;
+  binRects = [];
+  binEls.forEach((el, b) => {
+    const x = Math.round(left + b * (bw + gap));
+    Object.assign(el.style, { left: x + "px", top: binTop + "px", width: Math.round(bw) + "px", height: binH + "px" });
+    binRects.push({ x, y: binTop, w: Math.round(bw), h: binH, label: el.firstChild.offsetHeight + 16 });
+  });
+  // the stage: a soft pool of light where each object settles, with its name underneath
+  const top = 50, hintH = hint.classList.contains("hidden") ? 0 : 64, room = binTop - 14 - top - hintH - 44;
+  R = Math.max(44, Math.min(colW * 0.27, room / 2 - 6, 118));
+  cx = Math.round(W / 2); cy = Math.round(top + Math.max(R + 4, (room - 2 * R) * 0.45 + R));
+  nameY = cy + R + 30;
+  hint.style.left = (left + 8) + "px"; hint.style.width = (colW - 16) + "px"; hint.style.top = (nameY + 18) + "px";
+  endBox.style.top = (cy - 23) + "px";
+  speedBtn.style.right = (lvlLabel.offsetWidth + 14) + "px";
+  // slots in each box: rows fill from the bottom up, a little loose
+  slots = []; slotSize = [];
+  binRects.forEach((r, b) => {
+    const n = Math.max(1, binCount[b]), x0 = r.x + 6, x1 = r.x + r.w - 6, y0 = r.y + r.label, y1 = r.y + r.h - 6;
+    let s = 70, cols, rows;
+    for (; s > 14; s--) { cols = Math.floor((x1 - x0) / s); rows = Math.floor((y1 - y0) / s); if (cols * rows >= n) break; }
+    cols = Math.max(1, Math.min(cols, n));
+    seed = seedFor(level * 7 + b);
+    const list = [];
+    for (let j = 0; j < n; j++) {
+      const row = Math.floor(j / cols), inRow = Math.min(cols, n - row * cols), col = j % cols;
+      const rowW = inRow * s, sx = x0 + ((x1 - x0) - rowW) / 2;
+      list.push({ x: sx + (col + 0.5) * s + (rnd() - 0.5) * s * 0.18, y: y1 - (row + 0.5) * s + (rnd() - 0.5) * s * 0.14, rot: (rnd() - 0.5) * 0.36 });
+    }
+    slots.push(list); slotSize.push(s * 0.86);
+  });
+  dirty = true;
+}
+
+// ---------- choosing a box ----------
+function restPos() { return { x: cx, y: cy }; }
+function choose(b, fromDrag) {
+  if (!cur || state !== "play" || !(cur.ph === "wait" || (fromDrag && cur.ph === "drag"))) return;
+  const right = prop.of(cur.o, LANG);
+  cur.x0 = cur.x; cur.y0 = cur.y; cur.t0 = clock;
+  if (b === right) {
+    cur.ph = "go"; cur.b = b; cur.slot = placed.filter(p => p.b === b).length;
+  } else {
+    const el = binEls[b];
+    el.classList.add("miss"); setTimeout(() => el.classList.remove("miss"), 900);
+    if (fromDrag) cur.ph = "back";
+    else { cur.ph = "nudge"; cur.tx = binRects[b].x + binRects[b].w / 2; cur.ty = binRects[b].y + 30; }
+  }
+}
+function landed() {
+  placed.push({ o: cur.o, b: cur.b, slot: cur.slot });
+  k++; cur = null; nextAt = clock + PAUSE;
+  if (k >= plan.objs.length) {
+    state = "won";
+    store.set("level", String(level % TOTAL + 1));           // progress is kept the moment the level is done
+    store.set("board", "");
+    setTimeout(() => { if (state === "won") { endBox.classList.remove("hidden"); nextBtn.focus({ preventScroll: true }); } }, calm.matches ? 300 : 900);
+  } else store.set("board", JSON.stringify({ lv: level, k }));
+}
+
+// ---------- motion ----------
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+function update() {
+  if (state !== "play") return;
+  if (!cur) { if (clock >= nextAt && k < plan.objs.length) spawn(); else return; }
+  const p = c => Math.min(1, (clock - cur.t0) / c);
+  const still = calm.matches;
+  switch (cur.ph) {
+    case "in": {                 // drifts down from high up, swaying a little, and settles in the pool of light
+      const t = p(IN), e = easeOut(t);
+      if (still) { cur.x = cx; cur.y = cy; cur.a = t; }
+      else {
+        cur.x = cx + cur.side * (1 - e) * R * 1.3 + Math.sin(t * Math.PI * 1.5) * R * 0.08 * (1 - t);
+        cur.y = cy - (1 - e) * (cy + R);
+        cur.a = Math.min(1, t * 1.6);
+      }
+      cur.s = 0.82 + 0.18 * e;
+      if (t >= 1) { cur.ph = "wait"; cur.t0 = clock; cur.a = 1; cur.s = 1; announce(); }
+      break;
+    }
+    case "wait": {               // breathes gently while it waits
+      const t = clock - cur.t0;
+      cur.x = cx + (still ? 0 : Math.sin(t * 0.55) * 2.5);
+      cur.y = cy + (still ? 0 : Math.sin(t * 0.9) * 3.5);
+      break;
+    }
+    case "go": {
+      const t = p(GO), e = ease(t), sl = slots[cur.b][cur.slot];
+      cur.x = cur.x0 + (sl.x - cur.x0) * e; cur.y = cur.y0 + (sl.y - cur.y0) * e - Math.sin(t * Math.PI) * R * 0.25;
+      cur.s = 1 + (slotSize[cur.b] / (R * 1.6) - 1) * e; cur.rot = sl.rot * e;
+      if (t >= 1) landed();
+      break;
+    }
+    case "nudge": {              // leans towards the wrong box, then slides gently back
+      const t = p(NUDGE), d = Math.sin(t * Math.PI) * 0.22;
+      cur.x = cx + (cur.tx - cx) * d; cur.y = cy + (cur.ty - cy) * d;
+      if (t >= 1) { cur.ph = "wait"; cur.t0 = clock; }
+      break;
+    }
+    case "back": {
+      const t = p(BACK), e = ease(t);
+      cur.x = cur.x0 + (cx - cur.x0) * e; cur.y = cur.y0 + (cy - cur.y0) * e; cur.s = 1;
+      if (t >= 1) { cur.ph = "wait"; cur.t0 = clock; }
+      break;
+    }
+  }
+}
+const say = document.createElement("div");
+say.setAttribute("aria-live", "polite");
+say.style.cssText = "position:fixed;left:-9999px;width:1px;height:1px;overflow:hidden";
+document.body.appendChild(say);
+function announce() { say.textContent = tr(cur.o.en, cur.o.fr); }
+
+// ---------- drawing ----------
+const NIGHT = "#182033", POOL = "#25304b", BOX = "#1e2740", NAME = "#ece6d6";
+const icons = new Map();
+function icon(o, px) {           // a small picture drawn once, for the objects resting in the boxes
+  const key = o.i + ":" + px;
+  let c = icons.get(key);
+  if (!c) {
+    c = document.createElement("canvas"); c.width = c.height = Math.ceil(px * dpr * 1.3);
+    drawArt(c.getContext("2d"), o, c.width / 2, c.width / 2, px * dpr);
+    icons.set(key, c);
+  }
+  return c;
+}
+function draw() {
+  dirty = false;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = NIGHT; ctx.fillRect(0, 0, W, H);
+  // pool of light
+  const g = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.25);
+  g.addColorStop(0, "#2b3757"); g.addColorStop(0.78, POOL); g.addColorStop(1, "rgba(37,48,75,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 1.25, 0, 7); ctx.fill();
+  // boxes and what rests in them
+  for (const r of binRects) {
+    ctx.fillStyle = BOX; ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(r.x, r.y, r.w, r.h, 16) : ctx.rect(r.x, r.y, r.w, r.h); ctx.fill();
+  }
+  for (const p of placed) {
+    const sl = slots[p.b] && slots[p.b][p.slot]; if (!sl) continue;
+    const px = Math.round(slotSize[p.b]), c = icon(p.o, px);
+    ctx.save(); ctx.translate(sl.x, sl.y); ctx.rotate(sl.rot);
+    ctx.drawImage(c, -c.width / dpr / 2, -c.height / dpr / 2, c.width / dpr, c.height / dpr);
+    ctx.restore();
+  }
+  // the object on its way
+  if (cur) {
+    ctx.globalAlpha = cur.a == null ? 1 : cur.a;
+    drawArt(ctx, cur.o, cur.x, cur.y, R * 1.6 * cur.s, cur.rot || 0);
+    ctx.globalAlpha = 1;
+    // its name, once it has settled
+    let na = 0;
+    if (cur.ph === "in") na = Math.max(0, (clock - cur.t0) / IN - 0.55) / 0.45;
+    else if (cur.ph === "go") na = 1 - Math.min(1, (clock - cur.t0) / (GO * 0.4));
+    else na = 1;
+    if (na > 0) {
+      const name = tr(cur.o.en, cur.o.fr), font = n => `${n}px ui-serif, Georgia, "Times New Roman", serif`;
+      let fs = Math.round(Math.max(20, Math.min(R * 0.25, 28)));
+      ctx.font = font(fs);
+      while (fs > 14 && ctx.measureText(name).width > W - 32) ctx.font = font(--fs);
+      ctx.globalAlpha = na; ctx.fillStyle = NAME; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(name, cx, nameY);
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+// ---------- input: drag the object to a box, or tap a box ----------
+let press = null;
+function binAt(x, y) {
+  for (let b = 0; b < binRects.length; b++) { const r = binRects[b]; if (x >= r.x && x <= r.x + r.w && y >= r.y - 10 && y <= r.y + r.h) return b; }
+  return -1;
+}
+cv.addEventListener("pointerdown", e => {
+  if (press || !cur || cur.ph !== "wait" || state !== "play") return;
+  if (Math.hypot(e.clientX - cur.x, e.clientY - cur.y) > R * 1.1) return;
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  press = { id: e.pointerId, dx: cur.x - e.clientX, dy: cur.y - e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
+});
+cv.addEventListener("pointermove", e => {
+  if (!press || e.pointerId !== press.id || !cur) return;
+  if (!press.moved && Math.hypot(e.clientX - press.sx, e.clientY - press.sy) < 6) return;
+  press.moved = true;
+  if (cur.ph === "wait") cur.ph = "drag";
+  if (cur.ph !== "drag") return;
+  cur.x = e.clientX + press.dx; cur.y = e.clientY + press.dy; dirty = true;
+});
+function release(e) {
+  if (!press || e.pointerId !== press.id) return;
+  const p = press; press = null;
+  if (!cur || cur.ph !== "drag") return;
+  const b = binAt(e.clientX, e.clientY);
+  if (b >= 0) choose(b, true);
+  else { cur.ph = "back"; cur.x0 = cur.x; cur.y0 = cur.y; cur.t0 = clock; }
+}
+cv.addEventListener("pointerup", release);
+cv.addEventListener("pointercancel", release);
+addEventListener("keydown", e => {
+  const b = "123".indexOf(e.key);
+  if (b >= 0 && b < binEls.length) { e.preventDefault(); choose(b); }
+});
+nextBtn.addEventListener("click", () => newLevel(level % TOTAL + 1));
+speedBtn.addEventListener("click", () => {
+  speedIdx = (speedIdx + 1) % SPEEDS.length;
+  speedBtn.textContent = SPEEDS[speedIdx] + "×";
+  store.set("speed", String(SPEEDS[speedIdx]));
+});
+
+// ---------- loop: about 30 frames a second ----------
+let last = 0;
+function frame(t) {
+  const dt = Math.min(0.1, (t - last) / 1000);
+  if (dt >= 0.03) {
+    last = t;
+    clock += dt * SPEEDS[speedIdx];
+    const busy = state === "play" && (cur || clock < nextAt + 0.1);
+    update();
+    if (dirty || busy) draw();
+  }
+  requestAnimationFrame(frame);
+}
+addEventListener("resize", layout);
+calm.addEventListener && calm.addEventListener("change", () => { dirty = true; });
+
+newLevel(level);
+requestAnimationFrame(t => { last = t; frame(t); });
+
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}
+</script>
+</body>
+</html>
