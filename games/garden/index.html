@@ -3,39 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#25322c">
+<meta name="theme-color" content="#27332e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Japanese garden</title>
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="icon" href="../../icon-192.png">
 <link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
 <style>
-  html, body { margin: 0; height: 100%; background: #25322c; overflow: hidden;
+  :root { --bg: #27332e; --text: #e2ebe2; --muted: #a9bcae; --card: #2f3d36; --edge: #587260; }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden;
     touch-action: manipulation; -webkit-user-select: none; user-select: none;
     -webkit-tap-highlight-color: transparent; }
   canvas { position: fixed; inset: 0; display: block; touch-action: none; }
   button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
-    color: #e6eee6; background: #2f3e37; border: 1px solid #6f8a79; border-radius: 6px;
-    width: 104px; padding: 14px 0; cursor: pointer; }
-  button:active { background: #233029; }
-  button:focus-visible { outline: 2px solid #e6eee6; outline-offset: 3px; }
+    color: var(--text); background: var(--card); border: 1px solid var(--edge); border-radius: 6px;
+    min-width: 104px; padding: 14px 16px; cursor: pointer; }
+  button:active { filter: brightness(0.85); }
+  button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
   #home { position: fixed; top: env(safe-area-inset-top); left: 0; padding: 14px 12px 15px;
-    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #a3b5a8; text-decoration: none; }
-  #home:focus-visible { outline: 2px solid #e6eee6; outline-offset: -4px; }
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: var(--muted); text-decoration: none; }
+  #home:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
   #lvl { position: fixed; top: env(safe-area-inset-top); right: 0; padding: 14px 14px 15px;
-    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #a3b5a8; }
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: var(--muted); }
   #end { position: fixed; display: flex; justify-content: center; }
   .hidden { display: none !important; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<a id="home" href="../../index.html">‹ all games</a>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
 <div id="lvl"></div>
 <div id="end" class="hidden"><button id="next">next</button></div>
 <script>
 "use strict";
+const tr = (en, fr) => window.sleepLang ? sleepLang.tr(en, fr) : en;
+document.title = tr("Japanese garden", "Jardin japonais");
+
 // ---------- settings ----------
 const TOTAL = 200;
 const RAKE_SECS = 6;          // the slow raking of the gravel when a garden is finished
@@ -44,17 +49,45 @@ const RING = 0.75, GAP = 0.25; // raked rings around ornaments: reach and spacin
 const REDUCED = (() => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } })();
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
-// ---------- colours ----------
-const BG = "#25322c", CARD = "#2d3b34", SLOT = "#2f3e37", SLOT_EDGE = "#4b5f53", TEXT = "#dfe8df", MUTED = "#a3b5a8";
-const MOSS = "#3a5240", GRAVEL = [217, 210, 193], SPECK_D = [205, 198, 180], SPECK_L = [226, 220, 206];
-const GROOVE = [189, 181, 160], RIDGE = [233, 228, 216];
-const WATER = "#4f9c94", WATER_D = "#367a73", WATER_L = "#86c5bb", LILY = "#6f9a52", LILY_D = "#55803f", LOTUS = "#f0c4c8";
-const STONE = "#8f9391", STONE_L = "#b4b8b5", STONE_D = "#686c6a", ROCK = "#7a7f7c", ROCK_D = "#585c5a";
-const PINE_D = "#244a32", PINE = "#33663f", PINE_L = "#4f8a52", TRUNK = "#6b4a32";
-const LAMP = "#a6a69d", LAMP_D = "#7c7d76", LIGHT = "#ffd27a";
+// when each piece, shape and rule first appears; after that it comes back now and then
+const INTRO = { lantern: 2, slab: 3, water: 4, bridge: 6, circle: 7, L: 9, moss: 11, night: 13, basin: 14, fence: 16,
+  maple: 18, koi: 21, courtyard: 23, tea: 24, round: 28, narrow: 31, pineView: 34, irregular: 38, bridgeLamps: 42 };
+
+// ---------- colours: one palette per season or mood ----------
+const MOODS = {
+  spring: { bg: "#27332e", card: "#2f3d36", slot: "#334239", edge: "#587260", text: "#e2ebe2", muted: "#a9bcae", rim: "#4f7248",
+    gravel: [219, 212, 197], speckD: [206, 199, 183], speckL: [230, 225, 212], bits: [[236, 176, 192], [244, 204, 214]], bitRate: 0.006,
+    groove: [190, 182, 164], ridge: [235, 231, 220], water: ["#4f9c94", "#367a73", "#86c5bb"],
+    pine: ["#244a32", "#33663f", "#4f8a52"], maple: ["#a63e52", "#d0607a", "#f0a2b4"], moss: ["#4a7a3c", "#62964a", "#8cbc62"],
+    stone: ["#8f9391", "#b4b8b5", "#686c6a"], glow: 0.3 },
+  summer: { bg: "#25322c", card: "#2d3b34", slot: "#2f3e37", edge: "#4b5f53", text: "#dfe8df", muted: "#a3b5a8", rim: "#3a5240",
+    gravel: [217, 210, 193], speckD: [205, 198, 180], speckL: [226, 220, 206], bits: [[184, 196, 156]], bitRate: 0.002,
+    groove: [189, 181, 160], ridge: [233, 228, 216], water: ["#4f9c94", "#367a73", "#86c5bb"],
+    pine: ["#244a32", "#33663f", "#4f8a52"], maple: ["#356f34", "#4d8f3d", "#7cb860"], moss: ["#3c6c34", "#548a40", "#78ac56"],
+    stone: ["#8f9391", "#b4b8b5", "#686c6a"], glow: 0.3 },
+  autumn: { bg: "#2e2922", card: "#393229", slot: "#3c352b", edge: "#6d604a", text: "#ece4d6", muted: "#bfb09a", rim: "#6c5d33",
+    gravel: [218, 208, 188], speckD: [204, 193, 172], speckL: [229, 221, 204], bits: [[190, 98, 62], [210, 146, 76], [168, 84, 54]], bitRate: 0.006,
+    groove: [188, 177, 155], ridge: [234, 227, 213], water: ["#4b8f8a", "#336f6a", "#7fb8ae"],
+    pine: ["#244a32", "#33663f", "#4f8a52"], maple: ["#8e2a1f", "#c8442a", "#ec7c48"], moss: ["#566b32", "#70883e", "#94aa5a"],
+    stone: ["#8f9391", "#b4b8b5", "#686c6a"], glow: 0.3 },
+  winter: { bg: "#26303a", card: "#2f3a46", slot: "#333f4c", edge: "#5d6d7e", text: "#e4eaf0", muted: "#abb8c6", rim: "#a7b4bf",
+    gravel: [214, 220, 226], speckD: [201, 208, 215], speckL: [227, 232, 236], bits: [[240, 244, 247]], bitRate: 0.006,
+    groove: [184, 194, 204], ridge: [235, 239, 243], water: ["#6b95a5", "#527a8a", "#a6c8d2"],
+    pine: ["#21453a", "#2d5c47", "#477a5e"], maple: ["#5a3f30", "#6e4c3a", "#8a6450"], moss: ["#4a6a50", "#5f805f", "#84a284"],
+    stone: ["#8a9096", "#b0b6bb", "#646a70"], glow: 0.3, snow: true },
+  night: { bg: "#151c28", card: "#1e2734", slot: "#232d3c", edge: "#4a5a6f", text: "#e3e9f2", muted: "#a8b5c7", rim: "#2c4440",
+    gravel: [148, 156, 169], speckD: [134, 142, 156], speckL: [162, 170, 182], bits: [[196, 204, 216]], bitRate: 0.003,
+    groove: [122, 130, 145], ridge: [172, 179, 191], water: ["#2f6070", "#224a58", "#5d93a4"],
+    pine: ["#1d3d2c", "#2a5538", "#447a4c"], maple: ["#7a2f2a", "#a4453a", "#c86a50"], moss: ["#335a3a", "#467048", "#5e8a5c"],
+    stone: ["#7c8188", "#a3a8ae", "#5c6066"], glow: 0.6, night: true },
+};
+let M = MOODS.spring;
+const ROCK = "#7a7f7c", ROCK_D = "#585c5a", TRUNK = "#6b4a32", SNOW = "#f3f6f8";
+const LAMP = "#a6a69d", LAMP_D = "#7c7d76", LIGHT = "#ffd27a", LILY = "#6f9a52", LOTUS = "#f0c4c8";
 const PATH = "#a39b8a", PATH_L = "#b6af9e", PATH_D = "#8a8373";
-const WOOD = "#a26b3e", WOOD_D = "#7c4f2c", RAIL = "#b8553b";
+const WOOD = "#a26b3e", WOOD_D = "#7c4f2c", RAIL = "#b8553b", BAMBOO = "#bdb46c", BAMBOO_D = "#8c8a4a";
 const SHADOW = "rgba(70,60,45,0.25)", CORAL = "#ec8a6b";
+const rgb = a => `rgb(${a[0]},${a[1]},${a[2]})`;
 
 // ---------- dom ----------
 const cv = document.getElementById("c");
@@ -62,6 +95,7 @@ const ctx = cv.getContext("2d");
 const endBox = document.getElementById("end");
 const nextBtn = document.getElementById("next");
 const lvlLabel = document.getElementById("lvl");
+nextBtn.textContent = tr("next", "suivant");
 
 // ---------- seeded random ----------
 let seed = 0;
@@ -87,102 +121,139 @@ const saved = {                  // progress, kept in this browser only
 let level = Math.min(TOTAL, Math.max(1, saved.get()));
 
 // ---------- pieces ----------
-// water lies on the ground; the bridge may stand over water; everything else needs bare gravel
+// ground pieces (water, moss, the raked circle) lie flat; the bridge may stand over water and koi swim on it;
+// everything else needs bare gravel. The gate and the hall are fixed, like rocks and part of the pond.
 const KIND = {
-  rock:    { w: 1, h: 1, stone: true },        // a fixed rock, part of the garden from the start
+  rock:    { w: 1, h: 1, stone: true },
   stone:   { w: 1, h: 1, stone: true },
   slab:    { w: 2, h: 1, stone: true, turns: true },
   lantern: { w: 1, h: 1 },
-  pine:    { w: 2, h: 2 },
+  basin:   { w: 1, h: 1 },
+  pine:    { w: 2, h: 2, tree: true },
+  maple:   { w: 1, h: 1, tree: true },
+  tea:     { w: 2, h: 2 },
   path:    { w: 1, h: 1 },
-  water:   { w: 1, h: 1 },
+  water:   { w: 1, h: 1, ground: true },
+  moss:    { w: 1, h: 1, ground: true },
+  circle:  { w: 3, h: 3, ground: true },
   bridge:  { w: 3, h: 1, turns: true },
+  fence:   { w: 3, h: 1, turns: true },
+  koi:     { w: 1, h: 1 },
+  gate:    { w: 1, h: 1 },
+  hall:    { w: 3, h: 2, turns: true },
 };
-const TRAY_ORDER = ["pine", "bridge", "water", "path", "lantern", "slab", "stone"];
-let N = 5, pcs = [], ground, upper, solution = [];
+const TRAY_ORDER = ["pine", "maple", "tea", "bridge", "fence", "circle", "water", "koi", "moss", "path", "lantern", "basin", "slab", "stone"];
+const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const dims = (t, rot) => rot ? [KIND[t].h, KIND[t].w] : [KIND[t].w, KIND[t].h];
-function cellsOf(t, x, y, rot) {           // cells covered, row by row (the bridge's middle is always [1])
-  const [w, h] = dims(t, rot);
-  if (x < 0 || y < 0 || x + w > N || y + h > N) return null;
-  const out = [];
-  for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) out.push((y + dy) * N + x + dx);
+
+// a board: a W x H grid, the cells inside the garden, the pieces, and two layers saying which piece covers each cell
+function makeBoard(W, H, inside) {
+  return { W, H, inside, pcs: [], ground: new Int16Array(W * H).fill(-1), upper: new Int16Array(W * H).fill(-1) };
+}
+function cellAt(b, x, y) { return x < 0 || y < 0 || x >= b.W || y >= b.H || !b.inside[y * b.W + x] ? -1 : y * b.W + x; }
+function cellsOf(b, t, x, y, rot) {         // cells covered, row by row (the bridge's and fence's middle is always [1])
+  const [w, h] = dims(t, rot), out = [];
+  for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) { const c = cellAt(b, x + dx, y + dy); if (c < 0) return null; out.push(c); }
   return out;
 }
-function clearBoard() { ground = new Int16Array(N * N).fill(-1); upper = new Int16Array(N * N).fill(-1); }
-function fits(i, x, y, rot) {
-  const p = pcs[i], cs = cellsOf(p.t, x, y, rot);
+const layerOf = (b, t) => KIND[t].ground ? b.ground : b.upper;
+function fits(b, i, x, y, rot) {
+  const p = b.pcs[i], cs = cellsOf(b, p.t, x, y, rot);
   if (!cs) return false;
-  for (const c of cs) {
-    const g = ground[c], tp = upper[c], gFree = g < 0 || g === i, tFree = tp < 0 || tp === i;
-    if (p.t === "water") { if (!gFree || (!tFree && pcs[tp].t !== "bridge")) return false; }
-    else if (p.t === "bridge") { if (!tFree) return false; }
-    else if (!tFree || !gFree) return false;
+  for (let k = 0; k < cs.length; k++) {
+    const c = cs[k], g = b.ground[c], u = b.upper[c], gF = g < 0 || g === i, uF = u < 0 || u === i;
+    const gt = gF ? "" : b.pcs[g].t, ut = uF ? "" : b.pcs[u].t;
+    switch (p.t) {
+      case "water": if (!gF || !(uF || ut === "bridge" || ut === "koi")) return false; break;
+      case "circle": if (!gF || !(uF || k === 4)) return false; break;      // the middle holds its rock
+      case "bridge": if (!uF || !(gF || gt === "water")) return false; break;
+      case "koi": if (!uF || gt !== "water") return false; break;
+      default: if (!uF || !gF) return false;
+    }
   }
   return true;
 }
-function put(i, x, y, rot) {
-  const p = pcs[i]; p.x = x; p.y = y; p.rot = rot; p.on = true;
-  for (const c of cellsOf(p.t, x, y, rot)) (p.t === "water" ? ground : upper)[c] = i;
+function put(b, i, x, y, rot) {
+  const p = b.pcs[i]; p.x = x; p.y = y; p.rot = rot; p.on = true;
+  const L = layerOf(b, p.t); for (const c of cellsOf(b, p.t, x, y, rot)) L[c] = i;
 }
-function lift(i) {
-  const p = pcs[i]; if (!p.on) return;
-  const layer = p.t === "water" ? ground : upper;
-  for (const c of cellsOf(p.t, p.x, p.y, p.rot)) if (layer[c] === i) layer[c] = -1;
+function lift(b, i) {
+  const p = b.pcs[i]; if (!p.on) return;
+  const L = layerOf(b, p.t); for (const c of cellsOf(b, p.t, p.x, p.y, p.rot)) if (L[c] === i) L[c] = -1;
   p.on = false;
 }
-function loadGarden(g) {
-  N = g.N;
-  pcs = g.sol.map((s, i) => ({ t: s.t, x: s.x, y: s.y, rot: s.fixed ? s.rot : 0, fixed: !!s.fixed, on: false,
-    v: ((i + 1) * 2654435761 >>> 0) % 1000 / 1000 }));
-  clearBoard();
-  pcs.forEach((p, i) => { if (p.fixed) put(i, p.x, p.y, p.rot); });
+// little helpers over a board
+const nb4 = (b, c) => { const x = c % b.W, y = c / b.W | 0; return D4.map(([dx, dy]) => cellAt(b, x + dx, y + dy)); };   // -1 outside
+const nb8 = (b, c) => { const x = c % b.W, y = c / b.W | 0, o = []; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) { const v = cellAt(b, x + dx, y + dy); if (v >= 0) o.push(v); } return o; };
+const kindU = (b, c) => c >= 0 && b.upper[c] >= 0 ? b.pcs[b.upper[c]].t : "";
+const wetAt = (b, c) => c >= 0 && b.ground[c] >= 0 && b.pcs[b.ground[c]].t === "water";
+const onEdge = (b, c) => nb4(b, c).some(v => v < 0);
+const isStone = t => !!(KIND[t] && KIND[t].stone), isTree = t => !!(KIND[t] && KIND[t].tree);
+const cellsP = (b, i) => { const p = b.pcs[i]; return cellsOf(b, p.t, p.x, p.y, p.rot); };
+const touches4 = (b, cs, test) => cs.some(c => nb4(b, c).some(v => v >= 0 && test(v)));
+
+// the first clear straight line from a pine to the water, over gravel, stepping stones and moss; null when there is none
+function sightline(b, p) {
+  const [w, h] = dims(p.t, p.rot), rays = [];
+  for (let k = 0; k < h; k++) rays.push([p.x - 1, p.y + k, -1, 0], [p.x + w, p.y + k, 1, 0]);
+  for (let k = 0; k < w; k++) rays.push([p.x + k, p.y - 1, 0, -1], [p.x + k, p.y + h, 0, 1]);
+  for (let [x, y, dx, dy] of rays) {
+    const line = [];
+    for (;;) {
+      const c = cellAt(b, x, y); if (c < 0) break;
+      if (wetAt(b, c)) return line;
+      const u = b.upper[c]; if (u >= 0 && b.pcs[u].t !== "path") break;
+      line.push(c); x += dx; y += dy;
+    }
+  }
+  return null;
 }
 
 // ---------- harmony rules ----------
-// stones never touch (not even at corners); every lantern beside the path;
-// all water in one pond; the bridge crosses water and ends on dry land
-function evaluate() {
-  const bad = new Uint8Array(pcs.length), broken = { stones: false, lantern: false, pond: false };
-  const isStone = j => j >= 0 && KIND[pcs[j].t].stone;
+// R names the rules of this garden; a rule not met marks its pieces (bad) and its card (broken)
+function evaluate(b, R) {
+  const { W, H, pcs, ground } = b, bad = new Uint8Array(pcs.length), broken = {};
+  const flag = (k, ...is) => { broken[k] = true; for (const i of is) if (i >= 0) bad[i] = 1; };
   let all = true;
   pcs.forEach((p, i) => {
     if (!p.on) { all = false; return; }
-    const cs = cellsOf(p.t, p.x, p.y, p.rot);
-    if (KIND[p.t].stone) for (const c of cs) {
-      const x = c % N, y = c / N | 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-        const j = upper[ny * N + nx];
-        if (j !== i && isStone(j)) { bad[i] = bad[j] = 1; broken.stones = true; }
-      }
-    }
-    if (p.t === "lantern") {
-      const c = cs[0], x = c % N, y = c / N | 0;
-      const ok = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= N || ny >= N) return false;
-        const j = upper[ny * N + nx]; return j >= 0 && pcs[j].t === "path";
-      });
-      if (!ok) { bad[i] = 1; broken.lantern = true; }
-    }
-    if (p.t === "bridge" && !(ground[cs[1]] >= 0 && ground[cs[0]] < 0 && ground[cs[2]] < 0)) { bad[i] = 1; broken.pond = true; }
+    const cs = cellsP(b, i), t = p.t;
+    if (isStone(t)) for (const c of cs) for (const v of nb8(b, c)) { const j = b.upper[v]; if (j >= 0 && j !== i && isStone(pcs[j].t)) flag("stones", i, j); }
+    if (t === "lantern" && R.lantern === "path" && !touches4(b, cs, v => kindU(b, v) === "path")) flag("lantern", i);
+    if (t === "basin" && !touches4(b, cs, v => kindU(b, v) === "lantern")) flag("basin", i);
+    if (t === "moss" && !touches4(b, cs, v => isTree(kindU(b, v)))) flag("moss", i);
+    if (t === "maple" && R.maple && !touches4(b, cs, v => wetAt(b, v))) flag("maple", i);
+    if (t === "fence" && !cs.every(c => onEdge(b, c))) flag("fence", i);
+    if (t === "koi") { if (!wetAt(b, cs[0])) flag("koi", i); for (const v of nb8(b, cs[0])) if (kindU(b, v) === "koi") flag("koi", i); }
+    if (t === "circle" && kindU(b, cs[4]) !== "rock") flag("circle", i);
+    if (t === "bridge" && !(wetAt(b, cs[1]) && !wetAt(b, cs[0]) && !wetAt(b, cs[2]))) flag("pond", i);
+    if (t === "pine" && R.pineView && !sightline(b, p)) flag("pineView", i);
+    if (t === "path" && R.light && !nb8(b, cs[0]).some(v => kindU(b, v) === "lantern")) flag("light", i);
   });
+  // a lantern beside each end of the bridge, and each lantern at an end
+  if (R.lantern === "bridge") {
+    const lit = new Set();
+    pcs.forEach((p, i) => {
+      if (!p.on || p.t !== "bridge") return;
+      const cs = cellsP(b, i);
+      for (const e of [cs[0], cs[2]]) {
+        const l = nb4(b, e).filter(v => kindU(b, v) === "lantern");
+        if (!l.length) flag("bridgeLamps", i);
+        for (const v of l) lit.add(b.upper[v]);
+      }
+    });
+    pcs.forEach((p, i) => { if (p.on && p.t === "lantern" && !lit.has(i)) flag("bridgeLamps", i); });
+  }
   // the pond: the patch of water holding a fixed water cell, otherwise the largest patch
-  const comp = new Int16Array(N * N).fill(-1), comps = [];
-  for (let c0 = 0; c0 < N * N; c0++) {
-    if (ground[c0] < 0 || comp[c0] >= 0) continue;
+  const comp = new Int16Array(W * H).fill(-1), comps = [];
+  for (let c0 = 0; c0 < W * H; c0++) {
+    if (!wetAt(b, c0) || comp[c0] >= 0) continue;
     const k = comps.length, list = [c0]; comp[c0] = k;
     let fixed = false;
     for (let h = 0; h < list.length; h++) {
-      const c = list[h], x = c % N, y = c / N | 0;
+      const c = list[h];
       if (pcs[ground[c]].fixed) fixed = true;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-        const n = ny * N + nx;
-        if (ground[n] >= 0 && comp[n] < 0) { comp[n] = k; list.push(n); }
-      }
+      for (const v of nb4(b, c)) if (wetAt(b, v) && comp[v] < 0) { comp[v] = k; list.push(v); }
     }
     comps.push({ list, fixed });
   }
@@ -195,58 +266,218 @@ function evaluate() {
     comps.forEach((q, k) => { if (k !== main) for (const c of q.list) bad[ground[c]] = 1; });
     broken.pond = true;
   }
-  const clean = !bad.some(b => b);
+  // the path walks from the gate to the tea house (the bridge counts as path)
+  if (R.tea) {
+    const gate = pcs.findIndex(p => p.t === "gate"), tea = pcs.findIndex(p => p.t === "tea");
+    if (gate >= 0 && tea >= 0 && pcs[tea].on) {
+      const teaCells = new Set(cellsP(b, tea)), walk = c => { const k = kindU(b, c); return k === "path" || k === "bridge"; };
+      const seen = new Uint8Array(W * H), st = [];
+      let ok = false;
+      for (const v of nb4(b, cellsP(b, gate)[0])) if (v >= 0 && walk(v) && !seen[v]) { seen[v] = 1; st.push(v); }
+      while (st.length && !ok) {
+        const c = st.pop();
+        for (const v of nb4(b, c)) {
+          if (v < 0) continue;
+          if (teaCells.has(v)) { ok = true; break; }
+          if (walk(v) && !seen[v]) { seen[v] = 1; st.push(v); }
+        }
+      }
+      if (!ok) flag("tea", tea);
+    }
+  }
+  const clean = !bad.some(x => x) && !Object.keys(broken).length;
   return { bad, broken, done: all && clean };
 }
 
-// ---------- making a garden: build a finished one first, then hand over its pieces ----------
-function params(n) {
-  const hard = n >= 5 && n % 5 === 0;               // every fifth garden is a little larger or fuller
-  let size = n <= 4 ? 5 : n <= 20 ? 6 : n <= 60 ? 7 : 8;
-  if (hard && n <= 60) size = Math.min(8, size + 1);
-  const s = size - 5;
-  const P = { N: size, hard };
-  P.lantern = n >= 2;
-  P.slab = n >= 3;
-  P.water = n >= 4 && (hard || n < 8 || rnd() < 0.85);
-  P.bridge = P.water && n >= 6 && (hard || n < 12 || rnd() < 0.8);
-  P.pines = [1, rnd() < 0.4 ? 2 : 1, 2, rnd() < 0.5 ? 3 : 2][s];
-  P.path = P.lantern ? ri([3, 4, 5, 6][s], [4, 6, 8, 10][s]) : 0;
-  P.lanterns = P.lantern ? ri([1, 1, 2, 2][s], [1, 2, 2, 3][s]) : 0;
-  P.pond = P.water ? ri([3, 4, 5, 6][s], [3, 5, 7, 9][s]) : 0;
-  P.rocks = 1 + (n >= 12 && rnd() < 0.5 ? 1 : 0) + (n > 60 && rnd() < 0.5 ? 1 : 0) + (hard && n > 30 ? 1 : 0);
-  P.waterAnchors = P.water ? (n >= 30 && rnd() < 0.5 ? 2 : 1) : 0;
-  P.keep = hard ? 1 : Math.min(1, 0.5 + n / 70);    // share of the stones that fit which the tray holds
-  P.slabs = P.slab ? ri(1, 1 + s) : 0;
-  P.packs = n < 10 ? 1 : hard ? 24 : Math.min(16, 2 + (n >> 3));   // more tries: a tighter fit of stones
-  return P;
+// the rules a piece can already check on its own, as it is set down (used by the hasty gardener below)
+function localOk(b, i, R) {
+  const p = b.pcs[i], cs = cellsP(b, i);
+  switch (p.t) {
+    case "water": return !b.pcs.some((q, j) => j !== i && q.on && q.t === "water") || nb4(b, cs[0]).some(v => wetAt(b, v));
+    case "bridge": return wetAt(b, cs[1]) && !wetAt(b, cs[0]) && !wetAt(b, cs[2]);
+    case "koi": return !nb8(b, cs[0]).some(v => kindU(b, v) === "koi");
+    case "lantern":
+      if (R.lantern === "path") return touches4(b, cs, v => kindU(b, v) === "path");
+      if (R.lantern === "bridge") return touches4(b, cs, v => kindU(b, v) === "bridge" && !wetAt(b, v));
+      return true;
+    case "basin": return touches4(b, cs, v => kindU(b, v) === "lantern");
+    case "moss": return touches4(b, cs, v => isTree(kindU(b, v)));
+    case "maple": return !R.maple || touches4(b, cs, v => wetAt(b, v));
+    case "fence": return cs.every(c => onEdge(b, c));
+    case "circle": return kindU(b, cs[4]) === "rock";
+    case "pine": return !R.pineView || !!sightline(b, p);
+    case "stone": case "slab": return !cs.some(c => nb8(b, c).some(v => b.upper[v] !== i && isStone(kindU(b, v))));
+  }
+  return true;
 }
 
+// ---------- the plan of a level: its size, shape, mood, pieces and rules ----------
+function moodOf(n, kind) {
+  if (kind === "festival") return "night";
+  if (kind !== "zen" && n >= INTRO.night && n % 8 === 5) return "night";
+  return ["spring", "summer", "autumn", "winter"][Math.floor((n - 1) / 4) % 4];
+}
+function shapeMask(shape, W, H) {
+  const m = new Uint8Array(W * H).fill(1);
+  const cut = (x0, y0, w, h) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) m[y * W + x] = 0; };
+  if (shape === "L") {
+    const a = ri(2, Math.floor(W / 2)), b = ri(2, Math.floor(H / 2)), k = ri(0, 3);
+    cut(k & 1 ? W - a : 0, k & 2 ? H - b : 0, a, b);
+  } else if (shape === "round") {
+    const cx = (W - 1) / 2, cy = (H - 1) / 2, rx = W / 2 + 0.25, ry = H / 2 + 0.25;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((x - cx) ** 2 / rx ** 2 + (y - cy) ** 2 / ry ** 2 > 1) m[y * W + x] = 0;
+  } else if (shape === "irregular") {            // bitten corners and a notch in one side
+    for (let k = 0; k < 4; k++) {
+      if (rnd() < 0.3) continue;
+      const r = ri(1, 2);
+      for (let y = 0; y < r; y++) for (let x = 0; x < r - y; x++) m[(k & 2 ? H - 1 - y : y) * W + (k & 1 ? W - 1 - x : x)] = 0;
+    }
+    const side = ri(0, 3), len = ri(1, 2);
+    if (side < 2) { const x0 = ri(2, W - 2 - len); cut(x0, side ? H - 1 : 0, len, 1); }
+    else { const y0 = ri(2, H - 2 - len); cut(side === 3 ? W - 1 : 0, y0, 1, len); }
+  }
+  return m;
+}
+const EXTRAS = ["circle", "moss", "basin", "fence", "maple", "koi", "tea"];
+const SHAPES = ["L", "courtyard", "round", "narrow", "irregular"];
+
+function params(n) {
+  const kind = n % 25 === 0 ? "festival" : n % 10 === 7 ? "zen" : n >= 5 && n % 5 === 0 ? "hard" : "plain";
+  const has = f => n >= INTRO[f];
+  const fresh = f => kind !== "zen" && n >= INTRO[f] && n < INTRO[f] + 3;
+  const P = { n, kind, hard: kind === "hard" || kind === "festival", mood: moodOf(n, kind), fresh: new Set(), hall: false, narrow: false };
+  P.keep = P.hard ? 1 : Math.min(1, 0.5 + n / 70);   // share of the stones that fit which the tray holds
+  P.packs = n < 10 ? 1 : P.hard ? 24 : Math.min(16, 2 + (n >> 3));   // more tries: a tighter fit of stones
+  if (kind === "zen") {                            // a small dry garden: rocks, stones and a raked circle
+    P.shape = has("round") && rnd() < 0.5 ? "round" : "rect";
+    P.W = P.shape === "round" ? 6 : 5 + (n > 40 ? 1 : 0); P.H = P.shape === "round" ? 6 : P.W + ri(0, 1);
+    P.rocks = ri(2, 3); P.slabs = ri(1, 2); P.keep = 1; P.packs = 24;
+    P.want = new Set(["circle"]);
+    return finishParams(P);
+  }
+  // shape
+  const shapes = SHAPES.filter(has);
+  let shape = shapes.find(s => n === INTRO[s] || n === INTRO[s] + 1) || "rect";
+  if (shape === "rect" && shapes.length && rnd() < 0.6) shape = pick(shapes);
+  if (kind === "festival" && (shape === "narrow" || shape === "courtyard")) shape = "rect";
+  P.shape = shape;
+  // pieces and rules
+  P.lantern = has("lantern") && (P.mood === "night" || n < 12 || rnd() < 0.85);
+  P.slab = has("slab");
+  P.water = has("water") && (P.hard || n < 8 || rnd() < 0.8);
+  P.bridge = P.water && has("bridge") && (P.hard || n < 12 || rnd() < 0.75);
+  const pool = EXTRAS.filter(has), want = new Set(pool.filter(fresh));
+  want.forEach(f => P.fresh.add(f));
+  if (shape === "narrow") want.add("tea");
+  const k = kind === "festival" ? 4 : (n < 15 ? 1 : n < 40 ? ri(1, 2) : ri(1, 3)) + (P.hard ? 1 : 0);
+  for (const f of shuffle(pool.slice())) if (want.size < k) want.add(f);
+  P.want = want;
+  if (want.has("basin")) P.lantern = true;
+  if (want.has("maple") || want.has("koi")) P.water = true;
+  P.lanternRule = P.lantern ? "path" : null;
+  if (P.lantern && P.bridge && P.mood !== "night" && has("bridgeLamps") && (fresh("bridgeLamps") || rnd() < 0.25)) {
+    P.lanternRule = "bridge"; if (fresh("bridgeLamps")) P.fresh.add("bridgeLamps");
+  }
+  P.light = P.mood === "night" && P.lanternRule === "path";
+  P.pineView = P.water && has("pineView") && (fresh("pineView") || (want.size <= 2 && rnd() < 0.35));
+  if (P.pineView && fresh("pineView")) P.fresh.add("pineView");
+  // size: a little larger as levels go on, on harder levels, for bitten shapes and for many kinds of piece
+  let size = n <= 4 ? 5 : n <= 20 ? 6 : n <= 60 ? 7 : 8;
+  if (P.hard && n > 10 && n <= 60) size++;
+  if (shape !== "rect" && shape !== "narrow") size++;
+  if (want.size >= 3) size++;
+  size = Math.min(8, size);
+  if (kind === "festival") size = 9;
+  P.W = size; P.H = size;
+  if (shape === "rect" && size < 9 && n > 10 && rnd() < 0.35) P.H = size + 1;
+  if (shape === "narrow") { P.W = 4; P.H = ri(9, 10); P.narrow = true; }
+  if (shape === "courtyard") P.hall = true;
+  const s = Math.min(4, Math.max(0, size - 5));
+  P.pines = [1, rnd() < 0.4 ? 2 : 1, 2, rnd() < 0.5 ? 3 : 2, 3][s];
+  if (shape === "narrow") P.pines = 1;
+  P.path = P.lantern || want.has("tea") ? ri([3, 4, 5, 6, 7][s], [4, 6, 8, 10, 11][s]) : 0;
+  P.lanterns = P.lantern ? ri([1, 1, 2, 2, 3][s], [1, 2, 2, 3, 4][s]) : 0;
+  P.pond = P.water ? ri([3, 4, 5, 6, 7][s], [3, 5, 7, 9, 10][s]) : 0;
+  if (want.has("koi")) P.pond = Math.max(P.pond, 5);
+  P.rocks = 1 + (n >= 12 && rnd() < 0.5 ? 1 : 0) + (n > 60 && rnd() < 0.5 ? 1 : 0) + (P.hard && n > 30 ? 1 : 0);
+  P.waterAnchors = P.water ? (n >= 30 && rnd() < 0.5 ? 2 : 1) : 0;
+  P.slabs = P.slab ? ri(1, 1 + Math.min(3, s)) : 0;
+  P.moss = ri(2, 3) + (kind === "festival" ? 1 : 0);
+  P.maples = ri(1, 2);
+  P.koi = P.pond >= 8 ? 3 : 2;
+  P.fences = size >= 8 && rnd() < 0.5 ? 2 : 1;
+  return finishParams(P);
+}
+// the mask of the garden and the rules shown, from the plan
+function finishParams(P) {
+  const w = P.want || new Set();
+  P.circle = w.has("circle");
+  if (P.circle) P.rocks = Math.max(1, P.rocks || 1);
+  P.tea = w.has("tea");
+  P.inside = shapeMask(P.shape === "courtyard" || P.shape === "narrow" ? "rect" : P.shape, P.W, P.H);
+  P.R = { lantern: P.lanternRule || null, light: !!P.light, pond: !!P.water, bridge: !!P.bridge, pineView: !!P.pineView };
+  for (const f of EXTRAS) P.R[f] = w.has(f);
+  return P;
+}
+// when a plan will not fit, ease it a step at a time; the last step always fits
+function relax(P0, step) {
+  const P = { ...P0, want: new Set(P0.want), fresh: P0.fresh };
+  if (step >= 1) { for (const f of [...P.want]) if (!P.fresh.has(f) && !(P.narrow && f === "tea")) P.want.delete(f); if (!P.fresh.has("pineView")) P.pineView = false; if (!P.fresh.has("bridgeLamps") && P.lanternRule) P.lanternRule = "path"; }
+  if (step >= 2) { P.pines = 1; P.pond = Math.min(P.pond, P.want.has("koi") ? 5 : 4); P.path = Math.min(P.path, 5); P.lanterns = 1; P.moss = 2; P.maples = 1; P.koi = 2; P.fences = 1; P.rocks = Math.min(P.rocks, 2); }
+  if (step >= 3) { P.shape = "rect"; P.hall = false; P.narrow = false; P.W = Math.min(9, Math.max(P.W, P.H) + 1); P.H = P.W; }
+  if (step >= 4) { P.want = new Set(); P.light = false; P.pineView = false; P.lanternRule = P.lantern ? "path" : null; }
+  if (step >= 5) { P.water = P.bridge = P.lantern = false; P.lanternRule = null; P.path = 0; P.pond = 0; P.pines = 1; P.rocks = 1; }
+  P.light = P.light && P.lanternRule === "path";
+  return finishParams(P);
+}
+
+// ---------- making a garden: build a finished one first, then hand over its pieces ----------
 function tryGarden(P) {
-  const n = P.N, NN = n * n;
-  const occ = new Array(NN).fill(""), sol = [];
-  const at = (x, y) => (x < 0 || y < 0 || x >= n || y >= n) ? -1 : y * n + x;
-  const X = c => c % n, Y = c => c / n | 0;
-  const n4 = c => [at(X(c) + 1, Y(c)), at(X(c) - 1, Y(c)), at(X(c), Y(c) + 1), at(X(c), Y(c) - 1)].filter(v => v >= 0);
-  const n8 = c => { const o = []; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const v = at(X(c) + dx, Y(c) + dy); if (v >= 0 && v !== c) o.push(v); } return o; };
-  const free = c => c >= 0 && !occ[c];
-  let ends = [];
+  const W = P.W, H = P.H, NN = W * H, b = makeBoard(W, H, P.inside);
+  const X = c => c % W, Y = c => c / W | 0;
+  const n4 = c => nb4(b, c).filter(v => v >= 0), n8 = c => nb8(b, c), kU = c => kindU(b, c), wet = c => wetAt(b, c);
+  const reserve = new Uint8Array(NN);             // lines of sight kept open for the pines
+  const free = c => c >= 0 && b.inside[c] && b.ground[c] < 0 && b.upper[c] < 0;
+  const spots = (t, rots, ok) => {
+    const i = b.pcs.length, out = []; b.pcs.push({ t, on: false });
+    for (const rot of rots) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (!fits(b, i, x, y, rot)) continue;
+      const cs = cellsOf(b, t, x, y, rot);
+      if (!KIND[t].ground && t !== "path" && cs.some(c => reserve[c])) continue;
+      if (!ok || ok(cs, x, y, rot)) out.push([x, y, rot, cs]);
+    }
+    b.pcs.pop(); return out;
+  };
+  const add = (t, x, y, rot, fixed) => { const i = b.pcs.length; b.pcs.push({ t, x, y, rot, fixed: !!fixed, on: false }); put(b, i, x, y, rot); return i; };
+  const place = (t, rots, ok, fixed) => { const s = spots(t, rots, ok); if (!s.length) return -1; const [x, y, rot] = pick(s); return add(t, x, y, rot, fixed); };
+
+  // the hall of a courtyard, against one side
+  if (P.hall && place("hall", [0, 1], (cs, x, y, rot) => rot ? (x === 0 || x + 2 === W) : (y === 0 || y + 2 === H), true) < 0) return null;
+  // a raked circle round a rock
+  if (P.circle) {
+    const s = spots("circle", [0], cs => cs.every(free));
+    if (!s.length) return null;
+    const [x, y] = pick(s); add("rock", x + 1, y + 1, 0, true); add("circle", x, y, 0);
+  }
   // pond, and the bridge across its narrowest place
+  let bridgeI = -1;
   if (P.water) {
-    const water = new Set(), blocked = new Set();
+    const water = new Set();
     let mid = -1;
     if (P.bridge) {
-      const o = ri(0, 1), mx = ri(1, n - 2), my = ri(1, n - 2);
-      mid = at(mx, my);
-      const e = o === 0 ? [[mx - 1, my, -1, 0], [mx + 1, my, 1, 0]] : [[mx, my - 1, 0, -1], [mx, my + 1, 0, 1]];
-      water.add(mid);
-      for (const c of (o === 0 ? [at(mx, my - 1), at(mx, my + 1)] : [at(mx - 1, my), at(mx + 1, my)])) water.add(c);
-      for (const [x, y, dx, dy] of e) { blocked.add(at(x, y)); occ[at(x, y)] = "bridge"; ends.push({ c: at(x, y), out: at(x + dx, y + dy) }); }
-      sol.push({ t: "bridge", x: o === 0 ? mx - 1 : mx, y: o === 0 ? my : my - 1, rot: o });
-    } else water.add(ri(0, NN - 1));
+      const side = (m, rot) => rot ? [cellAt(b, X(m) - 1, Y(m)), cellAt(b, X(m) + 1, Y(m))] : [cellAt(b, X(m), Y(m) - 1), cellAt(b, X(m), Y(m) + 1)];
+      bridgeI = place("bridge", [0, 1], (cs, x, y, rot) => side(cs[1], rot).every(free));
+      if (bridgeI < 0) return null;
+      const bp = b.pcs[bridgeI]; mid = cellsP(b, bridgeI)[1];
+      water.add(mid); for (const c of side(mid, bp.rot)) water.add(c);
+    } else {
+      const cand = []; for (let c = 0; c < NN; c++) if (free(c)) cand.push(c);
+      if (!cand.length) return null;
+      water.add(pick(cand));
+    }
     while (water.size < P.pond) {
       const cand = [];
-      for (const w of water) for (const nb of n4(w)) if (!water.has(nb) && !blocked.has(nb)) {
+      for (const w of water) for (const nb of n4(w)) if (!water.has(nb) && free(nb)) {
         const k = n4(nb).filter(v => water.has(v)).length; for (let j = 0; j < k * k; j++) cand.push(nb);
       }
       if (!cand.length) return null;
@@ -255,16 +486,41 @@ function tryGarden(P) {
     const wl = [...water], anchors = new Set();
     const a0 = pick(wl.filter(c => c !== mid)); anchors.add(a0);
     if (P.waterAnchors > 1) { const nb = n4(a0).filter(c => water.has(c) && c !== mid); if (nb.length) anchors.add(pick(nb)); }
-    for (const c of wl) { occ[c] = "water"; sol.push({ t: "water", x: X(c), y: Y(c), rot: 0, fixed: anchors.has(c) }); }
+    for (const c of wl) add("water", X(c), Y(c), 0, anchors.has(c));
   }
-  // stepping-stone path: from the bridge ends when there is a bridge, otherwise in from an edge
-  if (P.path) {
+  // the gate, the tea house, and a wandering path between them
+  if (P.tea) {
+    const gi = place("gate", [0], cs => onEdge(b, cs[0]) && (!P.narrow || Y(cs[0]) === 0 || Y(cs[0]) === H - 1) && !n4(cs[0]).some(wet), true);
+    if (gi < 0) return null;
+    const gc = cellsP(b, gi)[0], minD = P.narrow ? H - 3 : Math.max(3, Math.round((W + H) / 3));
+    const ti = place("tea", [0], cs => Math.min(...cs.map(c => Math.abs(X(c) - X(gc)) + Math.abs(Y(c) - Y(gc)))) >= minD);
+    if (ti < 0) return null;
+    const teaSet = new Set(cellsP(b, ti)), cost = new Float32Array(NN);
+    for (let c = 0; c < NN; c++) cost[c] = 1 + 3 * rnd();
+    const walkable = c => free(c) || kU(c) === "bridge";
+    const dist = new Float32Array(NN).fill(Infinity), prev = new Int32Array(NN).fill(-1), open = [];
+    for (const v of n4(gc)) if (walkable(v)) { dist[v] = cost[v]; open.push(v); }
+    let goal = -1;
+    while (open.length) {
+      let bi = 0; for (let k = 1; k < open.length; k++) if (dist[open[k]] < dist[open[bi]]) bi = k;
+      const c = open.splice(bi, 1)[0];
+      if (n4(c).some(v => teaSet.has(v))) { goal = c; break; }
+      for (const v of n4(c)) if (walkable(v)) {
+        const d = dist[c] + (kU(v) === "bridge" ? 0.5 : cost[v]);
+        if (d < dist[v]) { if (dist[v] === Infinity) open.push(v); dist[v] = d; prev[v] = c; }
+      }
+    }
+    if (goal < 0) return null;
+    const route = []; for (let c = goal; c >= 0; c = prev[c]) route.push(c);
+    for (const c of route) if (free(c)) add("path", X(c), Y(c), 0);
+  } else if (P.path) {
+    // stepping-stone path: from the bridge ends when there is a bridge, otherwise in from an edge
     let len = 0;
     const isPath = new Uint8Array(NN);
     const block = c => {                          // keep the path one stone wide
       for (const [dx, dy] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
         const x0 = X(c) + dx, y0 = Y(c) + dy; let k = 0;
-        for (const [ex, ey] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const v = at(x0 + ex, y0 + ey); if (v >= 0 && v !== c && isPath[v]) k++; }
+        for (const [ex, ey] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const v = cellAt(b, x0 + ex, y0 + ey); if (v >= 0 && v !== c && isPath[v]) k++; }
         if (k === 3) return true;
       }
       return false;
@@ -273,63 +529,80 @@ function tryGarden(P) {
       if (!free(start) || want <= 0) return;
       let cur = start, dir = -1, k = 0;
       for (;;) {
-        occ[cur] = "path"; isPath[cur] = 1; sol.push({ t: "path", x: X(cur), y: Y(cur), rot: 0 }); len++; k++;
+        add("path", X(cur), Y(cur), 0); isPath[cur] = 1; len++; k++;
         if (k >= want) return;
         const opts = [];
-        [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy], d) => { const v = at(X(cur) + dx, Y(cur) + dy); if (free(v) && !block(v)) opts.push([v, d]); });
+        D4.forEach(([dx, dy], d) => { const v = cellAt(b, X(cur) + dx, Y(cur) + dy); if (free(v) && !block(v)) opts.push([v, d]); });
         if (!opts.length) return;
         const straight = opts.find(o => o[1] === dir);
         const nx = straight && rnd() < 0.5 ? straight : pick(opts);
         cur = nx[0]; dir = nx[1];
       }
     };
-    const startNear = e => free(e.out) ? e.out : (n4(e.c).filter(free)[0] ?? -1);
-    if (ends.length) { walk(startNear(ends[0]), Math.ceil(P.path / 2)); walk(startNear(ends[1]), P.path - len); }
-    else {
-      const edge = []; for (let c = 0; c < NN; c++) if (free(c) && (X(c) === 0 || Y(c) === 0 || X(c) === n - 1 || Y(c) === n - 1)) edge.push(c);
+    if (bridgeI >= 0) {
+      const bp = b.pcs[bridgeI], cs = cellsP(b, bridgeI);
+      const outs = bp.rot ? [cellAt(b, X(cs[0]), Y(cs[0]) - 1), cellAt(b, X(cs[2]), Y(cs[2]) + 1)] : [cellAt(b, X(cs[0]) - 1, Y(cs[0])), cellAt(b, X(cs[2]) + 1, Y(cs[2]))];
+      const startNear = (e, out) => free(out) ? out : (n4(e).filter(free)[0] ?? -1);
+      walk(startNear(cs[0], outs[0]), Math.ceil(P.path / 2)); walk(startNear(cs[2], outs[1]), P.path - len);
+    } else {
+      const edge = []; for (let c = 0; c < NN; c++) if (free(c) && onEdge(b, c)) edge.push(c);
       if (edge.length) walk(pick(edge), P.path);
     }
     if (len < P.path - 1) return null;
   }
-  // fixed rocks
-  const stoneAt = new Uint8Array(NN);
-  const roomy = c => free(c) && n8(c).every(v => !stoneAt[v]);
-  for (let k = 0; k < P.rocks; k++) {
-    const cand = []; for (let c = 0; c < NN; c++) if (roomy(c)) cand.push(c);
-    if (!cand.length) return null;
-    const c = pick(cand); occ[c] = "rock"; stoneAt[c] = 1; sol.push({ t: "rock", x: X(c), y: Y(c), rot: 0, fixed: true });
-  }
-  // pines
+  // fixed rocks, kept apart
+  for (let k = P.circle ? 1 : 0; k < P.rocks; k++) if (place("rock", [0], cs => !n8(cs[0]).some(v => isStone(kU(v))), true) < 0) return null;
+  // pines, each looking at the pond when the garden asks for it
   for (let k = 0; k < P.pines; k++) {
-    const cand = [];
-    for (let y = 0; y < n - 1; y++) for (let x = 0; x < n - 1; x++)
-      if (free(at(x, y)) && free(at(x + 1, y)) && free(at(x, y + 1)) && free(at(x + 1, y + 1))) cand.push([x, y]);
-    if (!cand.length) return null;
-    const [x, y] = pick(cand);
-    for (const c of [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)]) occ[c] = "pine";
-    sol.push({ t: "pine", x, y, rot: 0 });
+    const s = spots("pine", [0], (cs, x, y) => !P.pineView || !!sightline(b, { t: "pine", x, y, rot: 0 }));
+    if (!s.length) return null;
+    const [x, y] = pick(s), i = add("pine", x, y, 0);
+    if (P.pineView) for (const c of sightline(b, b.pcs[i])) reserve[c] = 1;
   }
-  // lanterns beside the path
-  for (let k = 0; k < P.lanterns; k++) {
-    const cand = []; for (let c = 0; c < NN; c++) if (free(c) && n4(c).some(v => occ[v] === "path")) cand.push(c);
-    if (!cand.length) return null;
-    const c = pick(cand); occ[c] = "lantern"; sol.push({ t: "lantern", x: X(c), y: Y(c), rot: 0 });
+  const w = P.want || new Set();
+  if (w.has("maple")) for (let k = 0; k < P.maples; k++) if (place("maple", [0], cs => n4(cs[0]).some(wet)) < 0) return null;
+  if (w.has("fence")) for (let k = 0; k < P.fences; k++) if (place("fence", [0, 1], cs => cs.every(c => onEdge(b, c))) < 0) return null;
+  // lanterns: at the bridge ends, or beside the path (and, at night, enough of them to light every stepping stone)
+  if (P.lanternRule === "bridge") {
+    const cs = cellsP(b, bridgeI);
+    for (const e of [cs[0], cs[2]]) if (place("lantern", [0], q => n4(q[0]).includes(e)) < 0) return null;
+  } else if (P.lanternRule === "path") {
+    const beside = q => n4(q[0]).some(v => kU(v) === "path");
+    if (P.light) {
+      const paths = []; for (let c = 0; c < NN; c++) if (kU(c) === "path") paths.push(c);
+      const lit = c => n8(c).some(v => kU(v) === "lantern");
+      for (let guard = 0; guard < 16 && paths.some(c => !lit(c)); guard++) {
+        const s = spots("lantern", [0], beside);
+        let best = 0, bestS = [];
+        for (const sp of s) {
+          const g = n8(sp[3][0]).filter(v => kU(v) === "path" && !lit(v)).length;
+          if (g > best) { best = g; bestS = [sp]; } else if (g === best && g > 0) bestS.push(sp);
+        }
+        if (!best) return null;
+        const [x, y] = pick(bestS); add("lantern", x, y, 0);
+      }
+      if (paths.some(c => !lit(c))) return null;
+    } else for (let k = 0; k < P.lanterns; k++) if (place("lantern", [0], beside) < 0) return null;
   }
+  if (w.has("basin") && place("basin", [0], cs => n4(cs[0]).some(v => kU(v) === "lantern")) < 0) return null;
+  if (w.has("moss")) for (let k = 0; k < P.moss; k++) if (place("moss", [0], cs => n4(cs[0]).some(v => isTree(kU(v)))) < 0) return null;
+  if (w.has("koi")) for (let k = 0; k < P.koi; k++) if (place("koi", [0], cs => !n8(cs[0]).some(v => kU(v) === "koi")) < 0) return null;
   // stones: the fullest of several packings, kept apart from each other; the tray holds a share of them
   const pack = () => {
-    const sAt = stoneAt.slice(), o = occ.slice(), out = []; let slabs = 0;
+    const sAt = new Uint8Array(NN), o = new Uint8Array(NN), out = []; let slabs = 0;
+    for (let c = 0; c < NN; c++) { sAt[c] = isStone(kU(c)) ? 1 : 0; o[c] = free(c) && !reserve[c] ? 0 : 1; }
     const room = c => c >= 0 && !o[c] && n8(c).every(v => !sAt[v]);
     for (const c of shuffle([...Array(NN).keys()])) {
       if (!room(c)) continue;
       let done = false;
-      if (slabs < P.slabs && rnd() < 0.6)
+      if (slabs < (P.slabs || 0) && rnd() < 0.6)
         for (const [dx, dy] of shuffle([[1, 0], [0, 1]])) {
-          const c2 = at(X(c) + dx, Y(c) + dy);
+          const c2 = cellAt(b, X(c) + dx, Y(c) + dy);
           if (c2 < 0 || !room(c2)) continue;
-          sAt[c] = sAt[c2] = 1; o[c] = o[c2] = "slab"; slabs++; done = true;
+          sAt[c] = sAt[c2] = 1; o[c] = o[c2] = 1; slabs++; done = true;
           out.push({ t: "slab", x: X(c), y: Y(c), rot: dy ? 1 : 0 }); break;
         }
-      if (!done) { sAt[c] = 1; o[c] = "stone"; out.push({ t: "stone", x: X(c), y: Y(c), rot: 0 }); }
+      if (!done) { sAt[c] = 1; o[c] = 1; out.push({ t: "stone", x: X(c), y: Y(c), rot: 0 }); }
     }
     return out;
   };
@@ -338,101 +611,54 @@ function tryGarden(P) {
   if (stones.length < 2) return null;
   shuffle(stones);
   const keepN = Math.max(2, Math.round(stones.length * P.keep));
-  for (const s of stones.slice(0, keepN)) sol.push(s);
-  return { N: n, sol };
+  for (const s of stones.slice(0, keepN)) add(s.t, s.x, s.y, s.rot);
+  // the finished garden must follow every rule
+  if (!evaluate(b, P.R).done) return null;
+  return { W, H, inside: P.inside, P, sol: b.pcs.map(p => ({ t: p.t, x: p.x, y: p.y, rot: p.rot, fixed: !!p.fixed })) };
 }
 
+// a board with only the fixed pieces of a garden in place
+function sandbox(g) {
+  const b = makeBoard(g.W, g.H, g.inside);
+  b.pcs = g.sol.map(s => ({ ...s, on: false }));
+  b.pcs.forEach((p, i) => { if (p.fixed) put(b, i, p.x, p.y, p.rot); });
+  return b;
+}
+function positions(b, i, ok) {
+  const p = b.pcs[i], out = [];
+  for (let rot = 0; rot < (KIND[p.t].turns ? 2 : 1); rot++) for (let y = 0; y < b.H; y++) for (let x = 0; x < b.W; x++) {
+    if (!fits(b, i, x, y, rot)) continue;
+    if (!ok) { out.push([x, y, rot]); continue; }
+    put(b, i, x, y, rot); if (ok(i)) out.push([x, y, rot]); lift(b, i);
+  }
+  return out;
+}
 // a careless gardener: drops every piece anywhere it fits; a garden this solves is too easy
 function careless(g, tries) {
-  const n = g.N, NN = n * n, at = (x, y) => (x < 0 || y < 0 || x >= n || y >= n) ? -1 : y * n + x;
-  const fixed = g.sol.filter(s => s.fixed), loose = g.sol.filter(s => !s.fixed).map(s => s.t);
   for (let t = 0; t < tries; t++) {
-    const wet = new Uint8Array(NN), who = new Int16Array(NN).fill(-1), kind = new Array(NN).fill("");
-    let anchor = -1, id = 0, ok = true;
-    const set = (c, tp) => { if (tp === "water") wet[c] = 1; else { who[c] = id; kind[c] = tp; } };
-    for (const s of fixed) { const c = s.y * n + s.x; set(c, s.t); if (s.t === "water") anchor = c; id++; }
-    const bridges = [];
-    for (const tp of shuffle(loose.slice())) {
-      const opts = [];
-      for (let rot = 0; rot < (KIND[tp].turns ? 2 : 1); rot++) {
-        const [w, h] = dims(tp, rot);
-        for (let y = 0; y + h <= n; y++) for (let x = 0; x + w <= n; x++) {
-          const q = []; let fit = true;
-          for (let dy = 0; dy < h && fit; dy++) for (let dx = 0; dx < w; dx++) {
-            const c = at(x + dx, y + dy); q.push(c);
-            if (tp === "water" ? (wet[c] || (who[c] >= 0 && kind[c] !== "bridge")) : tp === "bridge" ? who[c] >= 0 : (who[c] >= 0 || wet[c])) { fit = false; break; }
-          }
-          if (fit) opts.push(q);
-        }
-      }
-      if (!opts.length) { ok = false; break; }
-      const q = pick(opts);
-      for (const c of q) set(c, tp);
-      if (tp === "bridge") bridges.push(q);
-      id++;
+    const b = sandbox(g);
+    let ok = true;
+    for (const i of shuffle(b.pcs.map((p, i) => i).filter(i => !b.pcs[i].fixed))) {
+      const s = positions(b, i); if (!s.length) { ok = false; break; }
+      const [x, y, rot] = pick(s); put(b, i, x, y, rot);
     }
-    if (!ok) continue;
-    // every rule must hold
-    for (let c = 0; c < NN && ok; c++) {
-      const x = c % n, y = c / n | 0, k = kind[c];
-      if (KIND[k] && KIND[k].stone) {
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const v = at(x + dx, y + dy); if (v >= 0 && who[v] !== who[c] && KIND[kind[v]] && KIND[kind[v]].stone) ok = false; }
-      } else if (k === "lantern") {
-        if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const v = at(x + dx, y + dy); return v >= 0 && kind[v] === "path"; })) ok = false;
-      }
-    }
-    for (const q of bridges) if (!wet[q[1]] || wet[q[0]] || wet[q[2]]) ok = false;
-    if (ok && anchor >= 0) {
-      const seen = new Uint8Array(NN), st = [anchor]; seen[anchor] = 1; let cnt = 0, all = 0;
-      while (st.length) { const c = st.pop(); cnt++; for (const v of [at(c % n + 1, c / n | 0), at(c % n - 1, c / n | 0), at(c % n, (c / n | 0) + 1), at(c % n, (c / n | 0) - 1)]) if (v >= 0 && wet[v] && !seen[v]) { seen[v] = 1; st.push(v); } }
-      for (let c = 0; c < NN; c++) all += wet[c];
-      if (cnt !== all) ok = false;
-    }
-    if (ok) return true;
+    if (ok && evaluate(b, g.P.R).done) return true;
   }
   return false;
 }
-
-// a hasty gardener: follows every rule, but sets each piece in a random spot where it breaks nothing yet;
+// a hasty gardener: sets each piece in a random spot where it breaks nothing yet;
 // how often this works tells how much thought a garden asks for
+const HASTE = ["water", "bridge", "koi", "tea", "path", "pine", "maple", "fence", "circle", "lantern", "basin", "moss", "slab", "stone"];
 function hasty(g, tries) {
-  const n = g.N, NN = n * n, at = (x, y) => (x < 0 || y < 0 || x >= n || y >= n) ? -1 : y * n + x;
-  const order = ["water", "bridge", "pine", "path", "lantern", "slab", "stone"];
-  const loose = g.sol.filter(s => !s.fixed).map(s => s.t).sort((a, b) => order.indexOf(a) - order.indexOf(b));
   let wins = 0;
   for (let t = 0; t < tries; t++) {
-    const wet = new Uint8Array(NN), used = new Uint8Array(NN), stone = new Uint8Array(NN), path = new Uint8Array(NN);
-    for (const s of g.sol) if (s.fixed) { const c = s.y * n + s.x; if (s.t === "water") wet[c] = 1; else { used[c] = 1; stone[c] = 1; } }
-    const dry = c => c >= 0 && !used[c] && !wet[c];
-    const near = (c, arr, k8) => { const x = c % n, y = c / n | 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; if (!k8 && dx && dy) continue; const v = at(x + dx, y + dy); if (v >= 0 && arr[v]) return true; }
-      return false; };
+    const b = sandbox(g);
+    const loose = b.pcs.map((p, i) => i).filter(i => !b.pcs[i].fixed).sort((a, c) => HASTE.indexOf(b.pcs[a].t) - HASTE.indexOf(b.pcs[c].t));
     let ok = true;
-    for (const tp of loose) {
-      const opts = [];
-      for (let c = 0; c < NN; c++) {
-        const x = c % n, y = c / n | 0;
-        if (tp === "water") { if (dry(c) && (near(c, wet, false) || !wet.some(v => v))) opts.push([c]); }
-        else if (tp === "bridge") for (const [dx, dy] of [[1, 0], [0, 1]]) {
-          const a = at(x - dx, y - dy), b = at(x + dx, y + dy);
-          if (wet[c] && !used[c] && dry(a) && dry(b)) opts.push([a, c, b]);
-        }
-        else if (tp === "pine") { const q = [c, at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)]; if (q.every(dry)) opts.push(q); }
-        else if (tp === "path") { if (dry(c)) opts.push([c]); }
-        else if (tp === "lantern") { if (dry(c) && near(c, path, false)) opts.push([c]); }
-        else if (tp === "stone") { if (dry(c) && !near(c, stone, true)) opts.push([c]); }
-        else for (const [dx, dy] of [[1, 0], [0, 1]]) {
-          const b = at(x + dx, y + dy);
-          if (dry(c) && dry(b) && !near(c, stone, true) && !near(b, stone, true)) opts.push([c, b]);
-        }
-      }
-      if (!opts.length) { ok = false; break; }
-      const q = pick(opts);
-      for (const c of q) {
-        if (tp === "water") wet[c] = 1; else used[c] = 1;
-        if (tp === "stone" || tp === "slab") stone[c] = 1;
-        if (tp === "path") path[c] = 1;
-      }
+    for (const i of loose) {
+      const s = positions(b, i, j => localOk(b, j, g.P.R));
+      if (!s.length) { ok = false; break; }
+      const [x, y, rot] = pick(s); put(b, i, x, y, rot);
     }
     if (ok) wins++;
   }
@@ -444,46 +670,71 @@ function aim(n) { return 0.85 - 0.6 * Math.min(1, Math.max(0, n - 5) / 150) - (n
 
 function makeGarden(n) {
   seed = seedFor(n);
-  const P = params(n), target = aim(n), CANDIDATES = n < 5 ? 1 : n < 20 ? 4 : 8;
+  let P = params(n);
+  const target = aim(n), CANDIDATES = n < 5 ? 1 : n < 20 ? 4 : P.kind === "festival" ? 3 : 6;
   let best = null, bestGap = 9, last = null, found = 0;
-  for (let a = 0; a < 400 && found < CANDIDATES; a++) {
-    const g = tryGarden(P);
-    if (!g) continue;
-    last = g;
-    if (n >= 3 && careless(g, 16)) continue;
-    found++;
-    if (CANDIDATES === 1) return g;
-    const gap = Math.abs(hasty(g, 30) - target);
-    if (gap < bestGap) { best = g; bestGap = gap; }
+  for (let step = 0; step <= 5 && !last; step++) {
+    if (step) P = relax(P, step);
+    for (let a = 0; a < (step < 5 ? 250 : 2000) && found < CANDIDATES; a++) {
+      const g = tryGarden(P);
+      if (!g) continue;
+      last = g;
+      if (n >= 3 && careless(g, 16)) continue;
+      found++;
+      if (CANDIDATES === 1) return g;
+      const gap = Math.abs(hasty(g, 24) - target);
+      if (gap < bestGap) { best = g; bestGap = gap; }
+    }
   }
   return best || last;
 }
 
+// the rules shown for a garden, as cards with a small picture
+function rulesOf(P) {
+  const R = P.R, out = [];
+  if (P.n <= 3) out.push({ k: "place" });
+  out.push({ k: "stones" });
+  if (R.lantern) out.push({ k: R.lantern === "bridge" ? "bridgeLamps" : "lantern" });
+  if (R.light) out.push({ k: "light" });
+  if (R.pond) out.push({ k: "pond", bridge: R.bridge });
+  for (const f of ["circle", "moss", "basin", "fence", "maple", "koi", "tea", "pineView"]) if (R[f]) out.push({ k: f });
+  return out;
+}
+
 // ---------- level state ----------
-let state = "play", ev = null, rakeT = 0, endTimer = 0, dirty = true, drag = null, rules = [], trayTypes = [];
+let B = makeBoard(1, 1, new Uint8Array(1)), R = {}, LP = null, GW = 1, GH = 1;
+let state = "play", ev = null, rakeT = 0, endTimer = 0, dirty = true, drag = null, rules = [], trayTypes = [], solution = [];
 let levelSeed = 0;
+
+function applyMood() {
+  const st = document.documentElement.style;
+  st.setProperty("--bg", M.bg); st.setProperty("--text", M.text); st.setProperty("--muted", M.muted);
+  st.setProperty("--card", M.card); st.setProperty("--edge", M.edge);
+  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute("content", M.bg);
+}
 
 function newLevel(n) {
   level = n;
   lvlLabel.textContent = n + " / " + TOTAL;
   levelSeed = seedFor(n);
   const g = makeGarden(n);
-  loadGarden(g);
+  LP = g.P; R = LP.R; M = MOODS[LP.mood]; GW = g.W; GH = g.H;
+  B = sandbox(g);
+  B.pcs.forEach((p, i) => { p.v = ((i + 1) * 2654435761 >>> 0) % 1000 / 1000; if (!p.fixed) p.rot = 0; });
   solution = g.sol.map(s => ({ ...s }));
-  trayTypes = TRAY_ORDER.filter(t => pcs.some(p => p.t === t && !p.fixed));
-  rules = [{ k: "place" }, { k: "stones" }];
-  if (pcs.some(p => p.t === "lantern")) rules.push({ k: "lantern" });
-  if (pcs.some(p => p.t === "water")) rules.push({ k: "pond", bridge: pcs.some(p => p.t === "bridge") });
+  trayTypes = TRAY_ORDER.filter(t => B.pcs.some(p => p.t === t && !p.fixed));
+  rules = rulesOf(LP);
   state = "play"; rakeT = 0; endTimer = 0; drag = null;
   endBox.classList.add("hidden");
+  applyMood();
   buildGravel();
   layout();
-  ev = evaluate();
+  ev = evaluate(B, R);
   dirty = true;
 }
 
 function changed() {
-  ev = evaluate();
+  ev = evaluate(B, R);
   dirty = true;
   if (state === "play" && ev.done) {
     state = "raking"; rakeT = REDUCED ? 1 : 0; endTimer = 0;
@@ -494,25 +745,36 @@ function changed() {
 
 // ---------- gravel and the raked lines ----------
 const gcv = document.createElement("canvas"), gctx = gcv.getContext("2d");
-let gimg, gbase, rakeKind, rakeAt;
+let gimg, gbase, gin, rakeKind, rakeAt;
 function buildGravel() {
-  const R = N * S; gcv.width = gcv.height = R;
-  gimg = gctx.createImageData(R, R); gbase = new Uint8ClampedArray(R * R * 3);
-  rakeKind = new Uint8Array(R * R); rakeAt = new Float32Array(R * R);
+  const RW = GW * S, RH = GH * S; gcv.width = RW; gcv.height = RH;
+  gimg = gctx.createImageData(RW, RH); gbase = new Uint8ClampedArray(RW * RH * 3);
+  gin = new Uint8Array(RW * RH); rakeKind = new Uint8Array(RW * RH); rakeAt = new Float32Array(RW * RH);
   let h = levelSeed | 1;
-  for (let k = 0; k < R * R; k++) {
-    h ^= h << 13; h ^= h >>> 17; h ^= h << 5;
-    const v = (h >>> 0) / 4294967296, col = v < 0.08 ? SPECK_D : v < 0.13 ? SPECK_L : GRAVEL;
+  const next = () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return (h >>> 0) / 4294967296; };
+  for (let k = 0; k < RW * RH; k++) {
+    const sx = k % RW, sy = k / RW | 0;
+    gin[k] = B.inside[(sy / S | 0) * GW + (sx / S | 0)];
+    const v = next(), col = v < 0.08 ? M.speckD : v < 0.13 ? M.speckL : M.gravel;
     gbase[k * 3] = col[0]; gbase[k * 3 + 1] = col[1]; gbase[k * 3 + 2] = col[2];
+  }
+  // a few petals, leaves or snowflakes lying on the gravel, each a tiny clump
+  const clumps = Math.round(M.bitRate * RW * RH / 3);
+  for (let q = 0; q < clumps; q++) {
+    const x = Math.floor(next() * (RW - 1)), y = Math.floor(next() * (RH - 1)), col = M.bits[Math.floor(next() * M.bits.length)];
+    for (const [dx, dy] of next() < 0.5 ? [[0, 0], [1, 0]] : [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const k = (y + dy) * RW + x + dx; gbase[k * 3] = col[0]; gbase[k * 3 + 1] = col[1]; gbase[k * 3 + 2] = col[2];
+    }
   }
   paintGravel(0);
 }
 function paintGravel(t) {
-  const R = N * S, d = gimg.data;
-  for (let k = 0; k < R * R; k++) {
+  const RW = GW * S, RH = GH * S, d = gimg.data, G = M.groove, Rg = M.ridge;
+  for (let k = 0; k < RW * RH; k++) {
+    if (!gin[k]) { d[k * 4 + 3] = 0; continue; }
     let r = gbase[k * 3], g = gbase[k * 3 + 1], b = gbase[k * 3 + 2];
     if (rakeKind[k] && t > rakeAt[k]) {
-      const a = Math.min(1, (t - rakeAt[k]) / 0.06), col = rakeKind[k] === 1 ? GROOVE : RIDGE;
+      const a = Math.min(1, (t - rakeAt[k]) / 0.06), col = rakeKind[k] === 1 ? G : Rg;
       r += (col[0] - r) * a; g += (col[1] - g) * a; b += (col[2] - b) * a;
     }
     d[k * 4] = r; d[k * 4 + 1] = g; d[k * 4 + 2] = b; d[k * 4 + 3] = 255;
@@ -521,34 +783,44 @@ function paintGravel(t) {
 }
 // rings follow the outline of every ornament; straight lines fill the open gravel, raked from left to right
 function computeRake() {
-  const shapes = [], R = N * S;               // rounded boxes: centre, half sizes, corner radius (in cells)
-  pcs.forEach(p => {
+  const shapes = [], RW = GW * S, RH = GH * S;   // rounded boxes: centre, half sizes, corner radius, ring reach (in cells)
+  const circled = new Set();
+  B.pcs.forEach(p => { if (p.on && p.t === "circle") circled.add((p.y + 1) * GW + p.x + 1); });
+  B.pcs.forEach(p => {
     if (!p.on) return;
     const [w, h] = dims(p.t, p.rot), cx = p.x + w / 2, cy = p.y + h / 2;
-    const add = (hx, hy, r) => shapes.push([cx, cy, hx, hy, r]);
+    const add = (hx, hy, r, reach) => shapes.push([cx, cy, hx, hy, r, reach || RING]);
     switch (p.t) {
       case "stone": add(0.34, 0.34, 0.34); break;
-      case "rock": add(0.42, 0.42, 0.42); break;
-      case "lantern": add(0.3, 0.3, 0.3); break;
+      case "rock": add(0.42, 0.42, 0.42, circled.has(p.y * GW + p.x) ? 1.45 : RING); break;
+      case "lantern": case "basin": add(0.32, 0.32, 0.32); break;
+      case "maple": add(0.36, 0.36, 0.36); break;
+      case "moss": add(0.44, 0.44, 0.3); break;
       case "slab": p.rot ? add(0.32, 0.85, 0.32) : add(0.85, 0.32, 0.32); break;
       case "pine": add(0.9, 0.9, 0.9); break;
+      case "tea": add(0.92, 0.92, 0.2); break;
+      case "hall": add(w / 2 - 0.04, h / 2 - 0.04, 0.05); break;
+      case "gate": add(0.42, 0.34, 0.05); break;
       case "path": add(0.38, 0.38, 0.22); break;
       case "bridge": p.rot ? add(0.4, 1.5, 0.05) : add(1.5, 0.4, 0.05); break;
+      case "fence": p.rot ? add(0.3, 1.45, 0.1) : add(1.45, 0.3, 0.1); break;
+      case "koi": case "circle": break;
       default: add(0.5, 0.5, 0);
     }
   });
-  for (let sy = 0; sy < R; sy++) for (let sx = 0; sx < R; sx++) {
-    const px = (sx + 0.5) / S, py = (sy + 0.5) / S, k = sy * R + sx;
-    let d = 1e9;
-    for (const [cx, cy, hx, hy, r] of shapes) {
+  for (let sy = 0; sy < RH; sy++) for (let sx = 0; sx < RW; sx++) {
+    const px = (sx + 0.5) / S, py = (sy + 0.5) / S, k = sy * RW + sx;
+    let d = 1e9, reach = RING;
+    for (const [cx, cy, hx, hy, r, re] of shapes) {
       const qx = Math.abs(px - cx) - hx + r, qy = Math.abs(py - cy) - hy + r;
-      d = Math.min(d, Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r);
+      const dd = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+      if (dd < d) { d = dd; reach = re; }
     }
     rakeKind[k] = 0;
-    if (d <= 0.02) continue;
+    if (!gin[k] || d <= 0.02) continue;
     let f;
-    if (d <= RING) { f = d / GAP; rakeAt[k] = 0.03 + 0.3 * d / RING; }
-    else { f = (py + 0.06 * Math.sin(px * 1.3)) / GAP; rakeAt[k] = 0.38 + 0.55 * px / N + 0.02 * Math.sin(py * 3); }
+    if (d <= reach) { f = d / GAP; rakeAt[k] = 0.03 + 0.3 * d / reach; }
+    else { f = (py + 0.06 * Math.sin(px * 1.3)) / GAP; rakeAt[k] = 0.38 + 0.55 * px / GW + 0.02 * Math.sin(py * 3); }
     const ph = f - Math.floor(f);
     rakeKind[k] = ph < 0.25 ? 1 : ph < 0.5 ? 2 : 0;
   }
@@ -560,56 +832,66 @@ function layout() {
   W = innerWidth; H = innerHeight; dpr = window.devicePixelRatio || 1;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
   const land = W > H * 1.1 && W >= 640;
-  const nr = rules.length, nt = trayTypes.length, gapR = 8, ruleH = land ? 62 : 54, icon = land ? 42 : 36, font = land ? 15 : 13.5;
+  const nr = rules.length, nt = trayTypes.length, gap = 8;
   ruleBoxes = []; slots = [];
-  let panelX, panelW, ry, trayY, slotW, slotH = 80, cols = 4;
+  let panelX, panelW, trayY, cols, slotH;
   if (!land) {
+    const short = H < 740;                         // a short phone: smaller cards and tray slots leave room for the garden
+    const ruleH = short ? (nr > 4 ? 44 : 50) : nr > 6 ? 50 : 54, icon = short ? 32 : 36, font = short ? 12.5 : 13.5;
+    cols = nt <= 4 ? 4 : nt <= 10 ? 5 : 6; slotH = short ? 58 : cols > 5 ? 64 : cols > 4 ? 70 : 80;
     panelW = Math.min(W - 24, 480); panelX = (W - panelW) / 2;
-    ry = 46;
-    const rows = Math.ceil(nr / 2), rulesH = rows * ruleH + (rows - 1) * gapR;
-    const trayRows = Math.ceil(nt / cols), trayH = trayRows * slotH + (trayRows - 1) * 8;
+    let ry = 46;
+    const rows = Math.ceil(nr / 2), rulesH = rows * ruleH + (rows - 1) * gap;
+    const trayRows = Math.ceil(nt / cols), trayH = trayRows * slotH + (trayRows - 1) * gap;
     const avail = H - (ry + rulesH + 16) - (trayH + 20) - 14;
-    c = Math.max(20, Math.floor(Math.min(W - 24, avail, 600) / N));
-    const spare = avail - N * c;                 // a tall phone: centre the column a little
+    c = Math.max(18, Math.floor(Math.min((W - 30) / GW, avail / GH, 600 / Math.max(GW, GH))));
+    const spare = avail - GH * c;                 // a tall phone: centre the column a little
     if (spare > 30) ry += Math.min(spare * 0.4, 80);
-    gx = Math.round((W - N * c) / 2); gy = Math.round(ry + rulesH + 16);
-    const cw = (panelW - gapR) / 2;
-    rules.forEach((r, i) => ruleBoxes.push({ ...r, icon, font, x: panelX + (i % 2) * (cw + gapR), y: ry + (i >> 1) * (ruleH + gapR), w: cw, h: ruleH }));
-    trayY = gy + N * c + 20;
+    gx = Math.round((W - GW * c) / 2); gy = Math.round(ry + rulesH + 16);
+    const cw = (panelW - gap) / 2;
+    rules.forEach((r, i) => ruleBoxes.push({ ...r, icon, font, x: panelX + (i % 2) * (cw + gap), y: ry + (i >> 1) * (ruleH + gap), w: cw, h: ruleH }));
+    trayY = gy + GH * c + 20;
   } else {
-    c = Math.max(20, Math.floor(Math.min(H - 96, W * 0.55, 640) / N));
-    panelW = Math.min(380, W - N * c - 96);
-    gx = Math.round((W - (N * c + 48 + panelW)) / 2); gy = Math.round((H - N * c) / 2 + 10);
-    panelX = gx + N * c + 48;
-    const total = nr * ruleH + (nr - 1) * gapR + 24 + Math.ceil(nt / cols) * (slotH + 8);
-    ry = Math.max(46, gy + (N * c - total) / 2);
-    rules.forEach((r, i) => ruleBoxes.push({ ...r, icon, font, x: panelX, y: ry + i * (ruleH + gapR), w: panelW, h: ruleH }));
-    trayY = ry + nr * ruleH + (nr - 1) * gapR + 24;
+    const two = nr > 5, ruleH = two ? 58 : 62, icon = two ? 38 : 42, font = two ? 14 : 15;
+    cols = nt > 8 ? 5 : 4; slotH = cols > 4 ? 72 : 80;
+    c = Math.max(20, Math.floor(Math.min((H - 96) / GH, W * 0.55 / GW, 640 / Math.max(GW, GH))));
+    panelW = Math.min(two ? 440 : 380, W - GW * c - 96);
+    gx = Math.round((W - (GW * c + 48 + panelW)) / 2); gy = Math.round((H - GH * c) / 2 + 10);
+    panelX = gx + GW * c + 48;
+    const rr = two ? Math.ceil(nr / 2) : nr, rulesH = rr * ruleH + (rr - 1) * gap;
+    const total = rulesH + 24 + Math.ceil(nt / cols) * (slotH + gap);
+    const ry = Math.max(46, (H - total) / 2);
+    const cw = two ? (panelW - gap) / 2 : panelW;
+    rules.forEach((r, i) => ruleBoxes.push({ ...r, icon, font, x: panelX + (two ? (i % 2) * (cw + gap) : 0), y: ry + (two ? i >> 1 : i) * (ruleH + gap), w: cw, h: ruleH }));
+    trayY = ry + rulesH + 24;
   }
-  slotW = (panelW - (cols - 1) * 8) / cols;
+  const slotW = (panelW - (cols - 1) * gap) / cols;
   const rows = Math.ceil(nt / cols);
   trayTypes.forEach((t, i) => {
     const row = i / cols | 0, inRow = Math.min(cols, nt - row * cols);
-    const x0 = panelX + (panelW - (inRow * slotW + (inRow - 1) * 8)) / 2;
-    slots.push({ t, x: x0 + (i % cols) * (slotW + 8), y: trayY + row * (slotH + 8), w: slotW, h: slotH });
+    const x0 = panelX + (panelW - (inRow * slotW + (inRow - 1) * gap)) / 2;
+    slots.push({ t, x: x0 + (i % cols) * (slotW + gap), y: trayY + row * (slotH + gap), w: slotW, h: slotH });
   });
-  trayBox = { x: panelX - 6, y: trayY - 6, w: panelW + 12, h: rows * (slotH + 8) + 4 };
+  trayBox = { x: panelX - 6, y: trayY - 6, w: panelW + 12, h: rows * (slotH + gap) + 4 };
   endBox.style.left = panelX + "px"; endBox.style.width = panelW + "px";
-  endBox.style.top = (trayY + Math.min(rows * (slotH + 8), 120) / 2 - 22) + "px";
+  endBox.style.top = (trayY + Math.min(rows * (slotH + gap), 120) / 2 - 22) + "px";
   dirty = true;
 }
 
 // ---------- drawing ----------
 function rrect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
 function ell(x, y, rx, ry, col) { ctx.beginPath(); ctx.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, 7); ctx.fillStyle = col; ctx.fill(); }
+function poly(pts, col) { ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let k = 2; k < pts.length; k += 2) ctx.lineTo(pts[k], pts[k + 1]); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); }
+const snow = (x, y, rx, ry) => { if (M.snow) ell(x, y, rx, ry, SNOW); };
 
 function drawWater(X, Y, u, edges, v, lily) {
-  ctx.fillStyle = WATER; ctx.fillRect(X, Y, u + 0.5, u + 0.5);
-  ctx.fillStyle = WATER_L;
+  const [WA, WD, WL] = M.water;
+  ctx.fillStyle = WA; ctx.fillRect(X, Y, u + 0.5, u + 0.5);
+  ctx.fillStyle = WL;
   const t = Math.max(1.5, u * 0.045);
   ctx.fillRect(X + u * (0.14 + 0.3 * v), Y + u * 0.32, u * 0.24, t);
   ctx.fillRect(X + u * (0.52 - 0.3 * v), Y + u * 0.68, u * 0.2, t);
-  ctx.fillStyle = WATER_D;
+  ctx.fillStyle = WD;
   const e = Math.max(2, u * 0.08);
   if (edges[0]) ctx.fillRect(X, Y, u, e);
   if (edges[1]) ctx.fillRect(X, Y + u - e, u, e);
@@ -617,9 +899,9 @@ function drawWater(X, Y, u, edges, v, lily) {
   if (edges[3]) ctx.fillRect(X + u - e, Y, e, u);
   if (lily) {                                  // the fixed part of the pond carries a lily pad
     const lx = X + u * 0.62, ly = Y + u * 0.44, r = u * 0.2;
-    ctx.beginPath(); ctx.moveTo(lx, ly); ctx.arc(lx, ly, r, 0.5, Math.PI * 2 - 0.1); ctx.closePath(); ctx.fillStyle = LILY; ctx.fill();
-    ell(lx - r * 0.25, ly - r * 0.25, r * 0.35, r * 0.25, "#86b166");
-    ell(X + u * 0.3, Y + u * 0.62, u * 0.08, u * 0.08, LOTUS);
+    ctx.beginPath(); ctx.moveTo(lx, ly); ctx.arc(lx, ly, r, 0.5, Math.PI * 2 - 0.1); ctx.closePath(); ctx.fillStyle = M.snow ? "#8fb0a0" : LILY; ctx.fill();
+    ell(lx - r * 0.25, ly - r * 0.25, r * 0.35, r * 0.25, M.snow ? "#b5cfc4" : "#86b166");
+    if (!M.snow) ell(X + u * 0.3, Y + u * 0.62, u * 0.08, u * 0.08, LOTUS);
   }
 }
 
@@ -628,25 +910,53 @@ function drawStone(cx, cy, rx, ry, base, light, dark) {
   ell(cx, cy + ry * 0.14, rx, ry, dark);
   ell(cx, cy, rx * 0.96, ry * 0.88, base);
   ell(cx - rx * 0.28, cy - ry * 0.32, rx * 0.45, ry * 0.32, light);
+  snow(cx - rx * 0.12, cy - ry * 0.4, rx * 0.62, ry * 0.36);
+}
+
+// a little building seen from the front: a roof over walls, with paper screens (lit at night)
+function drawHouse(X, Y, w, h, u, roof, roofD, thatch) {
+  const cx = X + w / 2, top = Y + h * 0.08, eave = Y + h * 0.5, foot = Y + h - u * 0.12;
+  ell(cx, foot + u * 0.02, w * 0.48, u * 0.14, SHADOW);
+  ctx.fillStyle = "#d9cfb6"; ctx.fillRect(X + u * 0.22, eave - u * 0.05, w - u * 0.44, foot - eave + u * 0.05);
+  const paper = M.night ? "#ffe0a0" : "#f1ead8";
+  const sw = Math.min(u * 0.7, (w - u * 0.7) / 2), sy = eave + u * 0.12, sh = foot - sy - u * 0.1;
+  for (const sx of [cx - sw - u * 0.06, cx + u * 0.06]) {
+    ctx.fillStyle = paper; ctx.fillRect(sx, sy, sw, sh);
+    ctx.fillStyle = WOOD_D;
+    for (let k = 1; k < 3; k++) ctx.fillRect(sx + k * sw / 3 - 0.5, sy, Math.max(1, u * 0.025), sh);
+    for (let k = 1; k < 4; k++) ctx.fillRect(sx, sy + k * sh / 4 - 0.5, sw, Math.max(1, u * 0.025));
+  }
+  if (M.night) { const gr = ctx.createRadialGradient(cx, sy + sh / 2, 0, cx, sy + sh / 2, w * 0.7); gr.addColorStop(0, "rgba(255,206,120,0.28)"); gr.addColorStop(1, "rgba(255,206,120,0)"); ctx.fillStyle = gr; ctx.fillRect(X - u * 0.4, Y, w + u * 0.8, h + u * 0.4); }
+  ctx.fillStyle = WOOD_D;
+  for (const px of [X + u * 0.18, cx - u * 0.05, X + w - u * 0.28]) ctx.fillRect(px, eave, u * 0.1, foot - eave);
+  ctx.fillRect(X + u * 0.15, foot - u * 0.06, w - u * 0.3, u * 0.1);
+  poly([X + u * 0.02, eave + u * 0.06, X + w - u * 0.02, eave + u * 0.06, X + w - u * 0.38, top, X + u * 0.38, top], roof);
+  ctx.fillStyle = roofD; ctx.fillRect(X + u * 0.02, eave, w - u * 0.04, u * 0.09);
+  ctx.fillRect(X + u * 0.34, top - u * 0.05, w - u * 0.68, u * 0.1);
+  ctx.fillStyle = roofD; ctx.globalAlpha *= 0.35;
+  const lines = thatch ? 7 : 5;
+  for (let k = 1; k < lines; k++) { const yy = top + (eave - top) * k / lines; ctx.fillRect(X + u * 0.38 - (u * 0.36) * k / lines, yy, w - 2 * (u * 0.38 - (u * 0.36) * k / lines), Math.max(1, u * 0.025)); }
+  ctx.globalAlpha /= 0.35;
+  if (M.snow) { poly([X + u * 0.14, eave - u * 0.12, X + w - u * 0.14, eave - u * 0.12, X + w - u * 0.38, top, X + u * 0.38, top], SNOW); }
 }
 
 // a piece drawn with its footprint's top-left corner at X, Y and cells of u pixels
 function drawPiece(t, X, Y, u, rot, v) {
   const [w, h] = dims(t, rot);
-  const cx = X + w * u / 2, cy = Y + h * u / 2;
+  const cx = X + w * u / 2, cy = Y + h * u / 2, [ST, STL, STD] = M.stone;
   switch (t) {
-    case "stone": drawStone(cx, cy, u * (0.3 + 0.05 * v), u * (0.25 + 0.04 * (1 - v)), STONE, STONE_L, STONE_D); break;
+    case "stone": drawStone(cx, cy, u * (0.3 + 0.05 * v), u * (0.25 + 0.04 * (1 - v)), ST, STL, STD); break;
     case "rock": {
-      drawStone(cx, cy, u * 0.42, u * 0.34, ROCK, STONE, ROCK_D);
-      ell(cx + u * 0.1, cy - u * 0.12, u * 0.18, u * 0.08, "#6d8a4f");
+      drawStone(cx, cy, u * 0.42, u * 0.34, ROCK, ST, ROCK_D);
+      if (!M.snow) ell(cx + u * 0.1, cy - u * 0.12, u * 0.18, u * 0.08, "#6d8a4f");
       break;
     }
-    case "slab": drawStone(cx, cy, (rot ? 0.3 : 0.82) * u, (rot ? 0.78 : 0.28) * u, STONE, STONE_L, STONE_D); break;
+    case "slab": drawStone(cx, cy, (rot ? 0.3 : 0.82) * u, (rot ? 0.78 : 0.28) * u, ST, STL, STD); break;
     case "path": {
       const j = (v - 0.5) * u * 0.06;
       rrect(X + u * 0.13 + j, Y + u * 0.17, u * 0.74, u * 0.72, u * 0.24); ctx.fillStyle = PATH_D; ctx.fill();
       rrect(X + u * 0.13 + j, Y + u * 0.13, u * 0.74, u * 0.7, u * 0.24); ctx.fillStyle = PATH; ctx.fill();
-      ell(X + u * 0.4 + j, Y + u * 0.33, u * 0.18, u * 0.08, PATH_L);
+      ell(X + u * 0.4 + j, Y + u * 0.33, u * 0.18, u * 0.08, M.snow ? SNOW : PATH_L);
       break;
     }
     case "water": drawWater(X, Y, u, [1, 1, 1, 1], v, false); break;
@@ -656,15 +966,57 @@ function drawPiece(t, X, Y, u, rot, v) {
       ctx.fillStyle = LAMP; ctx.fillRect(cx - u * 0.08, Y + u * 0.5, u * 0.16, u * 0.28);
       ctx.fillStyle = LAMP_D; ctx.fillRect(cx - u * 0.2, Y + u * 0.47, u * 0.4, u * 0.06);
       ctx.fillStyle = LAMP; ctx.fillRect(cx - u * 0.17, Y + u * 0.29, u * 0.34, u * 0.19);
-      ctx.fillStyle = LIGHT; ctx.fillRect(cx - u * 0.09, Y + u * 0.32, u * 0.18, u * 0.13);
-      ctx.beginPath(); ctx.moveTo(cx - u * 0.34, Y + u * 0.31); ctx.lineTo(cx + u * 0.34, Y + u * 0.31);
-      ctx.lineTo(cx + u * 0.12, Y + u * 0.16); ctx.lineTo(cx - u * 0.12, Y + u * 0.16); ctx.closePath();
-      ctx.fillStyle = LAMP_D; ctx.fill();
+      ctx.fillStyle = M.night ? "#ffe6a6" : LIGHT; ctx.fillRect(cx - u * 0.09, Y + u * 0.32, u * 0.18, u * 0.13);
+      poly([cx - u * 0.34, Y + u * 0.31, cx + u * 0.34, Y + u * 0.31, cx + u * 0.12, Y + u * 0.16, cx - u * 0.12, Y + u * 0.16], LAMP_D);
       ell(cx, Y + u * 0.13, u * 0.06, u * 0.05, LAMP_D);
+      snow(cx, Y + u * 0.19, u * 0.2, u * 0.05);
+      break;
+    }
+    case "basin": {                               // a stone water basin with a bamboo spout
+      ell(cx + u * 0.05, cy + u * 0.24, u * 0.38, u * 0.12, SHADOW);
+      ell(cx, cy + u * 0.1, u * 0.36, u * 0.26, STD);
+      ell(cx, cy + u * 0.02, u * 0.35, u * 0.25, ST);
+      ell(cx, cy, u * 0.22, u * 0.14, M.water[1]);
+      ell(cx - u * 0.06, cy - u * 0.04, u * 0.09, u * 0.04, M.water[2]);
+      ctx.strokeStyle = BAMBOO; ctx.lineCap = "round"; ctx.lineWidth = Math.max(1.5, u * 0.08);
+      ctx.beginPath(); ctx.moveTo(cx + u * 0.4, cy - u * 0.36); ctx.lineTo(cx + u * 0.12, cy - u * 0.12); ctx.stroke();
+      ctx.strokeStyle = BAMBOO_D; ctx.lineWidth = Math.max(1.5, u * 0.07);
+      ctx.beginPath(); ctx.moveTo(cx + u * 0.4, cy - u * 0.36); ctx.lineTo(cx + u * 0.4, cy - u * 0.02); ctx.stroke();
+      snow(cx - u * 0.2, cy - u * 0.1, u * 0.1, u * 0.05);
+      break;
+    }
+    case "moss": {
+      const m = M.moss;
+      const blobs = [[0.3, 0.36, 0.22], [0.64, 0.32, 0.21], [0.5, 0.6, 0.27], [0.27, 0.68, 0.19], [0.73, 0.67, 0.19]];
+      for (const [dx, dy, r] of blobs) ell(X + dx * u, Y + dy * u + u * 0.04, r * u, r * u * 0.88, m[0]);
+      for (const [dx, dy, r] of blobs) ell(X + dx * u, Y + dy * u, r * u * 0.92, r * u * 0.8, m[1]);
+      for (const [dx, dy] of [[0.26, 0.3], [0.6, 0.26], [0.46, 0.54], [0.7, 0.6], [0.3, 0.64]]) ell(X + dx * u, Y + dy * u, u * 0.05, u * 0.04, m[2]);
+      if (M.snow) for (const [dx, dy] of [[0.38, 0.3], [0.66, 0.5]]) ell(X + dx * u, Y + dy * u, u * 0.1, u * 0.05, SNOW);
+      break;
+    }
+    case "maple": {                               // a small maple, its colour set by the season
+      const m = M.maple;
+      ell(cx, Y + u * 0.9, u * 0.34, u * 0.08, SHADOW);
+      ctx.strokeStyle = TRUNK; ctx.lineCap = "round"; ctx.lineWidth = Math.max(1.5, u * 0.09);
+      ctx.beginPath(); ctx.moveTo(cx, Y + u * 0.9); ctx.quadraticCurveTo(cx + u * 0.1, Y + u * 0.62, cx - u * 0.02, Y + u * 0.42); ctx.stroke();
+      ctx.lineWidth = Math.max(1, u * 0.05);
+      ctx.beginPath(); ctx.moveTo(cx + u * 0.03, Y + u * 0.6); ctx.lineTo(cx + u * 0.26, Y + u * 0.42);
+      ctx.moveTo(cx, Y + u * 0.55); ctx.lineTo(cx - u * 0.24, Y + u * 0.4); ctx.stroke();
+      if (M.snow) {
+        ctx.beginPath(); ctx.moveTo(cx - u * 0.02, Y + u * 0.42); ctx.lineTo(cx - u * 0.12, Y + u * 0.16);
+        ctx.moveTo(cx + u * 0.26, Y + u * 0.42); ctx.lineTo(cx + u * 0.32, Y + u * 0.22); ctx.stroke();
+        snow(cx - u * 0.22, Y + u * 0.38, u * 0.08, u * 0.03); snow(cx + u * 0.24, Y + u * 0.4, u * 0.08, u * 0.03);
+        break;
+      }
+      for (const [dx, dy, r] of [[-0.22, 0.38, 0.19], [0.22, 0.36, 0.2], [0, 0.17, 0.22], [-0.06, 0.45, 0.16], [0.28, 0.56, 0.13], [-0.28, 0.56, 0.12]]) {
+        ell(cx + dx * u, Y + dy * u + u * 0.04, r * u, r * u * 0.85, m[0]);
+        ell(cx + dx * u, Y + dy * u, r * u * 0.9, r * u * 0.75, m[1]);
+        ell(cx + dx * u - r * u * 0.25, Y + dy * u - r * u * 0.25, r * u * 0.4, r * u * 0.3, m[2]);
+      }
       break;
     }
     case "pine": {
-      const m = v > 0.5 ? -1 : 1;
+      const m = v > 0.5 ? -1 : 1, [PD, PN, PL] = M.pine;
       ell(cx, Y + u * 1.8, u * 0.72, u * 0.15, SHADOW);
       ctx.strokeStyle = TRUNK; ctx.lineCap = "round"; ctx.lineWidth = Math.max(2, u * 0.16);
       ctx.beginPath(); ctx.moveTo(cx + m * u * 0.05, Y + u * 1.8);
@@ -674,9 +1026,10 @@ function drawPiece(t, X, Y, u, rot, v) {
       ctx.moveTo(cx - m * u * 0.05, Y + u * 0.95); ctx.lineTo(cx + m * u * 0.45, Y + u * 0.86); ctx.stroke();
       for (const [dx, dy, rx, ry] of [[-0.52, 1.06, 0.44, 0.21], [0.48, 0.86, 0.47, 0.22], [-0.04, 0.5, 0.44, 0.23], [0.06, 0.22, 0.26, 0.14]]) {
         const px = cx + m * dx * u, py = Y + dy * u;
-        ell(px, py + u * 0.06, rx * u, ry * u, PINE_D);
-        ell(px, py, rx * u * 0.94, ry * u * 0.82, PINE);
-        ell(px - m * rx * u * 0.25, py - ry * u * 0.35, rx * u * 0.5, ry * u * 0.32, PINE_L);
+        ell(px, py + u * 0.06, rx * u, ry * u, PD);
+        ell(px, py, rx * u * 0.94, ry * u * 0.82, PN);
+        if (M.snow) ell(px - m * rx * u * 0.1, py - ry * u * 0.3, rx * u * 0.7, ry * u * 0.42, SNOW);
+        else ell(px - m * rx * u * 0.25, py - ry * u * 0.35, rx * u * 0.5, ry * u * 0.32, PL);
       }
       break;
     }
@@ -687,6 +1040,7 @@ function drawPiece(t, X, Y, u, rot, v) {
       ctx.fillStyle = WOOD; ctx.fillRect(-L / 2 + u * 0.06, -u * 0.3, L - u * 0.12, u * 0.6);
       ctx.fillStyle = WOOD_D;
       for (let k = 1; k < 12; k++) ctx.fillRect(-L / 2 + u * 0.06 + k * (L - u * 0.12) / 12 - 0.5, -u * 0.3, Math.max(1, u * 0.03), u * 0.6);
+      if (M.snow) { ctx.fillStyle = "rgba(243,246,248,0.75)"; ctx.fillRect(-L / 2 + u * 0.3, -u * 0.2, L - u * 0.6, u * 0.4); }
       ctx.fillStyle = RAIL;
       ctx.fillRect(-L / 2 + u * 0.1, -u * 0.36, L - u * 0.2, u * 0.08);
       ctx.fillRect(-L / 2 + u * 0.1, u * 0.28, L - u * 0.2, u * 0.08);
@@ -696,65 +1050,175 @@ function drawPiece(t, X, Y, u, rot, v) {
       ctx.restore();
       break;
     }
+    case "fence": {                               // a low bamboo fence: canes tied to two rails
+      ctx.save(); ctx.translate(cx, cy); if (rot) ctx.rotate(Math.PI / 2);
+      const L = 3 * u, n = 11;
+      ctx.fillStyle = "rgba(60,50,35,0.22)"; ctx.fillRect(-L / 2 + u * 0.12, -u * 0.18, L - u * 0.2, u * 0.46);
+      for (let k = 0; k < n; k++) {
+        const x = -L / 2 + u * 0.14 + k * (L - u * 0.36) / (n - 1);
+        ctx.fillStyle = BAMBOO_D; ctx.fillRect(x, -u * 0.34, u * 0.1, u * 0.64);
+        ctx.fillStyle = BAMBOO; ctx.fillRect(x + u * 0.015, -u * 0.34, u * 0.06, u * 0.62);
+        ctx.fillStyle = BAMBOO_D; ctx.fillRect(x, -u * 0.04, u * 0.1, Math.max(1, u * 0.03));
+        if (M.snow) ell(x + u * 0.05, -u * 0.34, u * 0.07, u * 0.035, SNOW);
+      }
+      ctx.fillStyle = "#6f6a3a";
+      for (const y of [-u * 0.2, u * 0.12]) ctx.fillRect(-L / 2 + u * 0.06, y, L - u * 0.12, u * 0.07);
+      ctx.fillStyle = "#4a3a2a";
+      for (const x of [-L / 2 + u * 0.08, -u * 0.05, L / 2 - u * 0.18]) { ctx.fillRect(x, -u * 0.4, u * 0.13, u * 0.76); }
+      ctx.restore();
+      break;
+    }
+    case "koi": {                                 // a koi, white with orange patches
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate((v - 0.5) * 2.6 + 0.5);
+      ell(u * 0.03, u * 0.06, u * 0.3, u * 0.1, "rgba(20,45,50,0.3)");
+      poly([-u * 0.24, 0, -u * 0.42, -u * 0.13, -u * 0.38, 0, -u * 0.42, u * 0.13], "#e8743b");
+      ell(-u * 0.02, -u * 0.1, u * 0.09, u * 0.05, "#f1e9dc"); ell(-u * 0.02, u * 0.1, u * 0.09, u * 0.05, "#f1e9dc");
+      ell(0, 0, u * 0.28, u * 0.1, "#f6f1e7");
+      ell(u * 0.1, -u * 0.01, u * 0.12, u * 0.07, "#e8743b");
+      ell(-u * 0.12, u * 0.02, u * 0.07, u * 0.05, "#e8743b");
+      ell(u * 0.22, -u * 0.035, u * 0.02, u * 0.02, "#2a2a2a");
+      ctx.restore();
+      break;
+    }
+    case "circle": {                              // a disc of finely raked gravel, its rings round the middle
+      const g = M.gravel, R0 = u * 1.47;
+      ell(cx, cy, R0, R0, rgb([g[0] - 6, g[1] - 6, g[2] - 6]));
+      ell(cx, cy, R0 - u * 0.06, R0 - u * 0.06, rgb(g));
+      ctx.lineWidth = Math.max(1.2, u * 0.08);
+      for (const r of [0.6, 0.88, 1.16, 1.4]) {
+        ctx.strokeStyle = rgb(M.groove); ctx.beginPath(); ctx.arc(cx, cy, r * u, 0, 7); ctx.stroke();
+        ctx.strokeStyle = rgb(M.ridge); ctx.beginPath(); ctx.arc(cx, cy, r * u + ctx.lineWidth, 0, 7); ctx.stroke();
+      }
+      break;
+    }
+    case "tea": drawHouse(X, Y, w * u, h * u, u, "#a1804e", "#6e5434", true); break;
+    case "hall": drawHouse(X, Y, w * u, h * u, u, "#6e737a", "#4a4e54", false); break;
+    case "gate": {                                // a roofed wooden gate in the garden wall
+      ell(cx, Y + u * 0.92, u * 0.42, u * 0.07, SHADOW);
+      ctx.fillStyle = "#4e3a2a";
+      ctx.fillRect(cx - u * 0.36, Y + u * 0.26, u * 0.1, u * 0.66); ctx.fillRect(cx + u * 0.26, Y + u * 0.26, u * 0.1, u * 0.66);
+      ctx.fillStyle = WOOD; ctx.fillRect(cx - u * 0.36, Y + u * 0.38, u * 0.72, u * 0.07);
+      poly([cx - u * 0.48, Y + u * 0.3, cx + u * 0.48, Y + u * 0.3, cx + u * 0.32, Y + u * 0.1, cx - u * 0.32, Y + u * 0.1], "#4a4e54");
+      ctx.fillStyle = "#33363b"; ctx.fillRect(cx - u * 0.48, Y + u * 0.27, u * 0.96, u * 0.05);
+      snow(cx, Y + u * 0.16, u * 0.3, u * 0.06);
+      break;
+    }
   }
 }
 
 function drawRuleIcon(r, X, Y, u) {
-  ctx.fillStyle = "rgb(217,210,193)"; rrect(X, Y, u, u, 4); ctx.fill();
+  ctx.fillStyle = rgb(M.gravel); rrect(X, Y, u, u, 4); ctx.fill();
   ctx.save(); rrect(X, Y, u, u, 4); ctx.clip();
-  if (r.k === "place") {
-    const q = u / 2;
-    drawPiece("stone", X + q * 0.5, Y + q * 0.95, q, 0, 0.5);
-    ctx.strokeStyle = "#6b6f6a"; ctx.lineWidth = 1.5; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(X + u / 2, Y + u * 0.12); ctx.lineTo(X + u / 2, Y + u * 0.4);
-    ctx.moveTo(X + u * 0.38, Y + u * 0.3); ctx.lineTo(X + u / 2, Y + u * 0.42); ctx.lineTo(X + u * 0.62, Y + u * 0.3); ctx.stroke();
-  } else if (r.k === "stones") {
-    const q = u / 3;
-    ctx.fillStyle = "rgba(90,80,60,0.18)";
-    for (let k = 1; k < 3; k++) { ctx.fillRect(X + k * q, Y, 1, u); ctx.fillRect(X, Y + k * q, u, 1); }
-    drawPiece("stone", X, Y + q * 0.1, q, 0, 0.6);
-    drawPiece("stone", X + 2 * q, Y + 2 * q - q * 0.1, q, 0, 0.3);
-  } else if (r.k === "lantern") {
-    const q = u / 2;
-    drawPiece("path", X, Y + q, q, 0, 0.5); drawPiece("path", X + q, Y + q, q, 0, 0.5);
-    drawPiece("lantern", X + q * 0.05, Y + q * 0.05, q, 0, 0.5);
-  } else {
-    const q = u / 3;
-    if (r.bridge) {
+  const h = u / 2, q = u / 3;
+  switch (r.k) {
+    case "place": {
+      drawPiece("stone", X + h * 0.5, Y + h * 0.95, h, 0, 0.5);
+      ctx.strokeStyle = "#6b6f6a"; ctx.lineWidth = 1.5; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(X + u / 2, Y + u * 0.12); ctx.lineTo(X + u / 2, Y + u * 0.4);
+      ctx.moveTo(X + u * 0.38, Y + u * 0.3); ctx.lineTo(X + u / 2, Y + u * 0.42); ctx.lineTo(X + u * 0.62, Y + u * 0.3); ctx.stroke();
+      break;
+    }
+    case "stones": {
+      ctx.fillStyle = "rgba(90,80,60,0.18)";
+      for (let k = 1; k < 3; k++) { ctx.fillRect(X + k * q, Y, 1, u); ctx.fillRect(X, Y + k * q, u, 1); }
+      drawPiece("stone", X, Y + q * 0.1, q, 0, 0.6);
+      drawPiece("stone", X + 2 * q, Y + 2 * q - q * 0.1, q, 0, 0.3);
+      break;
+    }
+    case "lantern":
+      drawPiece("path", X, Y + h, h, 0, 0.5); drawPiece("path", X + h, Y + h, h, 0, 0.5);
+      drawPiece("lantern", X + h * 0.05, Y + h * 0.05, h, 0, 0.5);
+      break;
+    case "light": {
+      const gr = ctx.createRadialGradient(X + h, Y + h, 0, X + h, Y + h, u * 0.75);
+      gr.addColorStop(0, "rgba(255,206,120,0.6)"); gr.addColorStop(1, "rgba(255,206,120,0)");
+      ctx.fillStyle = gr; ctx.fillRect(X, Y, u, u);
+      drawPiece("path", X, Y, q, 0, 0.5); drawPiece("path", X + 2 * q, Y + 2 * q, q, 0, 0.4); drawPiece("path", X + 2 * q, Y, q, 0, 0.6);
+      drawPiece("lantern", X + q, Y + q, q, 0, 0.5);
+      break;
+    }
+    case "bridgeLamps":
       for (let k = 0; k < 3; k++) drawWater(X + q, Y + k * q, q, [k === 0, k === 2, 1, 1], 0.5, false);
       drawPiece("bridge", X, Y + q, q, 0, 0.5);
-    } else {
-      const qq = u / 2;
-      drawWater(X + qq * 0.5, Y + qq * 0.5, qq, [1, 0, 1, 0], 0.3, false);
-      drawWater(X + qq * 1.5, Y + qq * 0.5, qq, [1, 0, 0, 1], 0.6, false);
-      drawWater(X + qq * 0.5, Y + qq * 1.5, qq, [0, 1, 1, 1], 0.7, false);
+      drawPiece("lantern", X, Y, q, 0, 0.5); drawPiece("lantern", X + 2 * q, Y + 2 * q, q, 0, 0.5);
+      break;
+    case "pond":
+      if (r.bridge) {
+        for (let k = 0; k < 3; k++) drawWater(X + q, Y + k * q, q, [k === 0, k === 2, 1, 1], 0.5, false);
+        drawPiece("bridge", X, Y + q, q, 0, 0.5);
+      } else {
+        drawWater(X + h * 0.5, Y + h * 0.5, h, [1, 0, 1, 0], 0.3, false);
+        drawWater(X + h * 1.5, Y + h * 0.5, h, [1, 0, 0, 1], 0.6, false);
+        drawWater(X + h * 0.5, Y + h * 1.5, h, [0, 1, 1, 1], 0.7, false);
+      }
+      break;
+    case "circle": drawPiece("circle", X, Y, q, 0, 0.5); drawPiece("rock", X + q, Y + q, q, 0, 0.5); break;
+    case "moss": drawPiece("maple", X + h * 0.5, Y, h, 0, 0.5); drawPiece("moss", X + h * 0.5, Y + h, h, 0, 0.5); break;
+    case "basin": drawPiece("lantern", X, Y + h * 0.5, h, 0, 0.5); drawPiece("basin", X + h, Y + h * 0.5, h, 0, 0.5); break;
+    case "fence":
+      ctx.fillStyle = M.rim; ctx.fillRect(X, Y, u, q * 0.7);
+      drawPiece("fence", X, Y + q * 0.75, q, 0, 0.5);
+      ctx.fillStyle = "rgba(90,80,60,0.18)"; for (let k = 1; k < 3; k++) ctx.fillRect(X + k * q, Y + q * 1.8, 1, u);
+      break;
+    case "maple":
+      drawWater(X, Y + h, u, [1, 1, 1, 1], 0.5, false);
+      drawPiece("maple", X + h * 0.5, Y + h * 0.05, h, 0, 0.5);
+      break;
+    case "koi":
+      for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) drawWater(X + x * q, Y + y * q, q, [0, 0, 0, 0], (x + y) / 5, false);
+      drawPiece("koi", X, Y, q, 0, 0.3); drawPiece("koi", X + 2 * q, Y + 2 * q, q, 0, 0.7);
+      break;
+    case "tea": {
+      const f = u / 4;
+      drawPiece("gate", X, Y + 3 * f, f, 0, 0.5);
+      drawPiece("path", X + f, Y + 3 * f, f, 0, 0.5); drawPiece("path", X + 2 * f, Y + 3 * f, f, 0, 0.4); drawPiece("path", X + 2 * f, Y + 2 * f, f, 0, 0.6);
+      drawPiece("tea", X + 2 * f, Y, f, 0, 0.5);
+      break;
+    }
+    case "pineView": {
+      drawWater(X + 2 * q, Y + q * 0.5, q, [1, 1, 1, 1], 0.5, false);
+      ctx.fillStyle = "rgba(90,80,60,0.4)";
+      for (let k = 0; k < 3; k++) ctx.fillRect(X + q * 1.15 + k * q * 0.3, Y + q, Math.max(1.5, q * 0.12), Math.max(1.5, q * 0.12));
+      drawPiece("pine", X - q * 0.15, Y + q * 0.35, q * 0.62, 0, 0.3);
+      break;
     }
   }
   ctx.restore();
 }
+const NB = " ";
 const RULE_TEXT = {
-  place: () => ["place every piece", "from the tray"],
-  stones: () => ["stones never touch,", "not even at corners"],
-  lantern: () => ["every lantern sits", "beside the path"],
-  pond: r => r.bridge ? ["water forms one pond;", "the bridge crosses it,", "both ends on land"] : ["all water forms", "one pond"],
+  place: () => tr(["place every piece", "from the tray"], ["posez toutes", "les pièces du plateau"]),
+  stones: () => tr(["stones never touch,", "not even at corners"], ["les pierres ne se", "touchent pas, même", "par un coin"]),
+  lantern: () => tr(["every lantern sits", "beside the path"], ["chaque lanterne", "borde le chemin"]),
+  light: () => tr(["every stepping stone", "lies in a lantern's", "light, corners too"], ["chaque pas japonais", "est dans la lumière", "d'une lanterne"]),
+  bridgeLamps: () => tr(["a lantern beside", "each end of the bridge"], ["une lanterne", "à chaque bout du pont"]),
+  pond: r => r.bridge ? tr(["water forms one pond;", "the bridge crosses it,", "both ends on land"], ["l'eau forme un bassin" + NB + ";", "le pont le traverse,", "les deux bouts à terre"])
+    : tr(["all water forms", "one pond"], ["toute l'eau forme", "un seul bassin"]),
+  circle: () => tr(["the raked circle", "surrounds a rock"], ["le cercle ratissé", "entoure un rocher"]),
+  moss: () => tr(["moss grows", "beside a tree"], ["la mousse pousse", "au pied d'un arbre"]),
+  basin: () => tr(["the water basin", "sits by a lantern"], ["la vasque est posée", "près d'une lanterne"]),
+  fence: () => tr(["the bamboo fence", "runs along the edge"], ["la clôture de bambou", "longe le bord"]),
+  maple: () => tr(["every maple leans", "over the pond"], ["chaque érable se", "penche sur l'eau"]),
+  koi: () => tr(["koi never meet,", "not even at corners"], ["les carpes koï ne se", "touchent pas, même", "par un coin"]),
+  tea: () => tr(["the path leads from", "the gate to the", "tea house"], ["le chemin mène", "du portail au", "pavillon de thé"]),
+  pineView: () => tr(["every pine sees", "the pond along its", "row or column"], ["chaque pin voit", "le bassin dans sa", "rangée ou sa colonne"]),
 };
 function drawRules() {
-  const brokenOf = { place: false, stones: ev.broken.stones, lantern: ev.broken.lantern, pond: ev.broken.pond };
   for (const r of ruleBoxes) {
-    rrect(r.x, r.y, r.w, r.h, 8); ctx.fillStyle = CARD; ctx.fill();
-    const iu = r.icon, ix = r.x + 9, iy = r.y + (r.h - iu) / 2, tx = ix + iu + 10, room = r.x + r.w - 8 - tx;
+    rrect(r.x, r.y, r.w, r.h, 8); ctx.fillStyle = M.card; ctx.fill();
+    const iu = r.icon, ix = r.x + 8, iy = r.y + (r.h - iu) / 2, tx = ix + iu + 9, room = r.x + r.w - 7 - tx;
     drawRuleIcon(r, ix, iy, iu);
     const lines = RULE_TEXT[r.k](r);
     let fs = r.font - (lines.length > 2 ? 1 : 0);
     ctx.font = `${fs}px ${FONT}`;
     const widest = Math.max(...lines.map(t => ctx.measureText(t).width));
-    if (widest > room) { fs = Math.max(10, Math.floor(fs * room / widest * 10) / 10); ctx.font = `${fs}px ${FONT}`; }
-    const lh = Math.round(fs * 1.25);
-    ctx.fillStyle = TEXT; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    if (widest > room) { fs = Math.max(9.5, Math.floor(fs * room / widest * 10) / 10); ctx.font = `${fs}px ${FONT}`; }
+    const lh = Math.min(Math.round(fs * 1.25), Math.floor((r.h - 6) / lines.length));
+    ctx.fillStyle = M.text; ctx.textAlign = "left"; ctx.textBaseline = "middle";
     const ty = r.y + r.h / 2 - (lines.length - 1) * lh / 2;
     lines.forEach((t, k) => ctx.fillText(t, tx, ty + k * lh));
-    if (brokenOf[r.k]) {                         // a rule not yet met: a small soft dot on its picture
-      ell(ix + iu - 1, iy + 1, 5.5, 5.5, CARD); ell(ix + iu - 1, iy + 1, 4, 4, CORAL);
+    if (ev.broken[r.k]) {                         // a rule not yet met: a small soft dot on its picture
+      ell(ix + iu - 1, iy + 1, 5.5, 5.5, M.card); ell(ix + iu - 1, iy + 1, 4, 4, CORAL);
     }
   }
 }
@@ -763,40 +1227,57 @@ function footprintPx(p) { const [w, h] = dims(p.t, p.rot); return [gx + p.x * c,
 
 function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = M.bg; ctx.fillRect(0, 0, W, H);
   drawRules();
-  // the garden: a moss edge, then raked gravel
-  const G = N * c;
-  rrect(gx - 7, gy - 7, G + 14, G + 14, 6); ctx.fillStyle = MOSS; ctx.fill();
+  // the garden: a rim round its cells (moss, fallen leaves or snow), then raked gravel
+  ctx.beginPath();
+  for (let k = 0; k < GW * GH; k++) if (B.inside[k]) {
+    const x = gx + (k % GW) * c, y = gy + (k / GW | 0) * c;
+    ctx.roundRect ? ctx.roundRect(x - 7, y - 7, c + 14, c + 14, 8) : ctx.rect(x - 7, y - 7, c + 14, c + 14);
+  }
+  ctx.fillStyle = M.rim; ctx.fill();
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(gcv, gx, gy, G, G);
-  const gridA = 0.13 * (state === "play" ? 1 : Math.max(0, 1 - rakeT * 3));
+  ctx.drawImage(gcv, gx, gy, GW * c, GH * c);
+  const gridA = (M.night ? 0.18 : 0.13) * (state === "play" ? 1 : Math.max(0, 1 - rakeT * 3));
   if (gridA > 0) {
-    ctx.fillStyle = `rgba(90,80,60,${gridA})`;
-    for (let k = 1; k < N; k++) { ctx.fillRect(gx + k * c, gy, 1, G); ctx.fillRect(gx, gy + k * c, G, 1); }
+    ctx.fillStyle = M.night ? `rgba(30,36,50,${gridA})` : `rgba(90,80,60,${gridA})`;
+    for (let k = 0; k < GW * GH; k++) {
+      if (!B.inside[k]) continue;
+      const x = k % GW, y = k / GW | 0;
+      if (cellAt(B, x + 1, y) >= 0) ctx.fillRect(gx + (x + 1) * c, gy + y * c, 1, c);
+      if (cellAt(B, x, y + 1) >= 0) ctx.fillRect(gx + x * c, gy + (y + 1) * c, c, 1);
+    }
   }
   // lantern light on the gravel
-  pcs.forEach(p => {
+  B.pcs.forEach(p => {
     if (!p.on || p.t !== "lantern") return;
-    const x = gx + (p.x + 0.5) * c, y = gy + (p.y + 0.4) * c, gr = ctx.createRadialGradient(x, y, 0, x, y, c * 0.8);
-    gr.addColorStop(0, "rgba(255,206,120,0.32)"); gr.addColorStop(1, "rgba(255,206,120,0)");
-    ctx.fillStyle = gr; ctx.fillRect(x - c, y - c, 2 * c, 2 * c);
+    const x = gx + (p.x + 0.5) * c, y = gy + (p.y + 0.4) * c, rr = c * (M.night ? 1.5 : 0.8);
+    const gr = ctx.createRadialGradient(x, y, 0, x, y, rr);
+    gr.addColorStop(0, `rgba(255,206,120,${M.glow})`); gr.addColorStop(1, "rgba(255,206,120,0)");
+    ctx.fillStyle = gr; ctx.fillRect(x - rr, y - rr, 2 * rr, 2 * rr);
   });
-  // water first, then everything standing on the gravel, back to front
-  for (let cc = 0; cc < N * N; cc++) {
-    const i = ground[cc]; if (i < 0) continue;
-    const x = cc % N, y = cc / N | 0;
-    const wet = (xx, yy) => xx >= 0 && yy >= 0 && xx < N && yy < N && ground[yy * N + xx] >= 0;
-    drawWater(gx + x * c, gy + y * c, c, [!wet(x, y - 1), !wet(x, y + 1), !wet(x - 1, y), !wet(x + 1, y)], pcs[i].v, pcs[i].fixed);
+  // water first, then moss and the raked circle, then everything standing on the gravel, back to front
+  const flat = new Set();
+  for (let cc = 0; cc < GW * GH; cc++) {
+    const i = B.ground[cc]; if (i < 0) continue;
+    if (B.pcs[i].t !== "water") { flat.add(i); continue; }
+    const x = cc % GW, y = cc / GW | 0, wet = (xx, yy) => wetAt(B, cellAt(B, xx, yy));
+    drawWater(gx + x * c, gy + y * c, c, [!wet(x, y - 1), !wet(x, y + 1), !wet(x - 1, y), !wet(x + 1, y)], B.pcs[i].v, B.pcs[i].fixed);
   }
-  const order = pcs.map((p, i) => i).filter(i => pcs[i].on && pcs[i].t !== "water");
-  const rank = t => t === "path" ? 0 : t === "bridge" ? 1 : 2;
-  order.sort((a, b) => rank(pcs[a].t) - rank(pcs[b].t) || (pcs[a].y + dims(pcs[a].t, pcs[a].rot)[1]) - (pcs[b].y + dims(pcs[b].t, pcs[b].rot)[1]));
-  for (const i of order) { const p = pcs[i]; drawPiece(p.t, gx + p.x * c, gy + p.y * c, c, p.rot, p.v); }
+  for (const i of flat) {
+    const p = B.pcs[i];
+    if (p.t === "circle" && state !== "play") ctx.globalAlpha = Math.max(0, 1 - rakeT * 3);
+    drawPiece(p.t, gx + p.x * c, gy + p.y * c, c, p.rot, p.v);
+    ctx.globalAlpha = 1;
+  }
+  const order = B.pcs.map((p, i) => i).filter(i => B.pcs[i].on && !KIND[B.pcs[i].t].ground);
+  const rank = t => t === "path" ? 0 : t === "koi" ? 1 : t === "bridge" ? 2 : 3;
+  order.sort((a, b) => rank(B.pcs[a].t) - rank(B.pcs[b].t) || (B.pcs[a].y + dims(B.pcs[a].t, B.pcs[a].rot)[1]) - (B.pcs[b].y + dims(B.pcs[b].t, B.pcs[b].rot)[1]));
+  for (const i of order) { const p = B.pcs[i]; drawPiece(p.t, gx + p.x * c, gy + p.y * c, c, p.rot, p.v); }
   // pieces that break a harmony rule: a soft outline
   if (state === "play") {
     ctx.strokeStyle = CORAL; ctx.lineWidth = Math.max(2, c * 0.06);
-    pcs.forEach((p, i) => {
+    B.pcs.forEach((p, i) => {
       if (!p.on || !ev.bad[i]) return;
       const [x, y, w, h] = footprintPx(p);
       rrect(x + 2.5, y + 2.5, w - 5, h - 5, c * 0.18); ctx.stroke();
@@ -806,7 +1287,7 @@ function draw() {
   if (drag && drag.moved) {
     const s = snapOf(drag);
     if (s) {
-      const p = pcs[drag.i], [w, h] = dims(p.t, p.rot);
+      const p = B.pcs[drag.i], [w, h] = dims(p.t, p.rot);
       ctx.fillStyle = s.ok ? "rgba(255,255,255,0.38)" : "rgba(236,138,107,0.35)";
       rrect(gx + s.x * c + 2, gy + s.y * c + 2, w * c - 4, h * c - 4, c * 0.16); ctx.fill();
     }
@@ -817,21 +1298,23 @@ function draw() {
       rrect(trayBox.x, trayBox.y, trayBox.w, trayBox.h, 10); ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fill();
     }
     for (const sl of slots) {
-      const left = pcs.filter(p => p.t === sl.t && !p.on && !p.fixed && !(drag && drag.moved && pcs[drag.i] === p)).length;
+      const left = B.pcs.filter(p => p.t === sl.t && !p.on && !p.fixed && !(drag && drag.moved && B.pcs[drag.i] === p)).length;
       rrect(sl.x, sl.y, sl.w, sl.h, 8);
-      ctx.fillStyle = left ? SLOT : "rgba(47,62,55,0.45)"; ctx.fill();
-      ctx.strokeStyle = SLOT_EDGE; ctx.lineWidth = 1; ctx.stroke();
+      ctx.globalAlpha = left ? 1 : 0.45; ctx.fillStyle = M.slot; ctx.fill(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = M.edge; ctx.lineWidth = 1; ctx.stroke();
       if (!left) continue;
-      const [w, h] = dims(sl.t, 0), u = Math.min((sl.w - 14) / w, (sl.h - 30) / h, 40);
-      drawPiece(sl.t, sl.x + (sl.w - w * u) / 2, sl.y + 6 + (sl.h - 28 - h * u) / 2, u, 0, 0.4);
-      ctx.font = `13px ui-monospace, Menlo, Consolas, monospace`; ctx.fillStyle = MUTED;
+      const [w, h] = dims(sl.t, 0), u = Math.min((sl.w - 12) / w, (sl.h - 28) / h, 40);
+      const px = sl.x + (sl.w - w * u) / 2, py = sl.y + 5 + (sl.h - 26 - h * u) / 2;
+      if (sl.t === "koi") drawWater(px, py, u, [1, 1, 1, 1], 0.4, false);
+      drawPiece(sl.t, px, py, u, 0, 0.4);
+      ctx.font = `13px ui-monospace, Menlo, Consolas, monospace`; ctx.fillStyle = M.muted;
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText("× " + left, sl.x + sl.w / 2, sl.y + sl.h - 12);
+      ctx.fillText("× " + left, sl.x + sl.w / 2, sl.y + sl.h - 11);
     }
   }
   // the piece in hand
   if (drag && drag.moved) {
-    const p = pcs[drag.i], X = drag.x - drag.gox, Y = drag.y - drag.goy - drag.lift;
+    const p = B.pcs[drag.i], X = drag.x - drag.gox, Y = drag.y - drag.goy - drag.lift;
     ctx.globalAlpha = 0.95;
     drawPiece(p.t, X, Y, c, p.rot, p.v);
     ctx.globalAlpha = 1;
@@ -841,49 +1324,46 @@ function draw() {
 // ---------- input: drag from the tray, tap to turn, drag back to the tray to take away ----------
 const inBox = (b, x, y) => x >= b.x && y >= b.y && x <= b.x + b.w && y <= b.y + b.h;
 const overTray = (x, y) => trayBox && inBox(trayBox, x, y);
-function cellAt(x, y) {
-  const cx = Math.floor((x - gx) / c), cy = Math.floor((y - gy) / c);
-  return cx < 0 || cy < 0 || cx >= N || cy >= N ? -1 : cy * N + cx;
-}
+function cellUnder(x, y) { return cellAt(B, Math.floor((x - gx) / c), Math.floor((y - gy) / c)); }
 function snapOf(d) {
-  const p = pcs[d.i], [w, h] = dims(p.t, p.rot);
+  const p = B.pcs[d.i], [w, h] = dims(p.t, p.rot);
   const fx = (d.x - d.gox - gx) / c, fy = (d.y - d.goy - d.lift - gy) / c;
-  if (fx + w / 2 < -0.2 || fy + h / 2 < -0.2 || fx + w / 2 > N + 0.2 || fy + h / 2 > N + 0.2) return null;
-  const x = Math.max(0, Math.min(N - w, Math.round(fx))), y = Math.max(0, Math.min(N - h, Math.round(fy)));
-  return { x, y, ok: fits(d.i, x, y, p.rot) };
+  if (fx + w / 2 < -0.2 || fy + h / 2 < -0.2 || fx + w / 2 > GW + 0.2 || fy + h / 2 > GH + 0.2) return null;
+  const x = Math.max(0, Math.min(GW - w, Math.round(fx))), y = Math.max(0, Math.min(GH - h, Math.round(fy)));
+  return { x, y, ok: fits(B, d.i, x, y, p.rot) };
 }
 function turn(i, cell) {
-  const p = pcs[i]; if (!KIND[p.t].turns) return;
-  const old = [p.x, p.y, p.rot], pivot = p.t === "bridge" ? cellsOf(p.t, p.x, p.y, p.rot)[1] : cell;
-  const px = pivot % N, py = pivot / N | 0, nr = 1 - p.rot, [w, h] = dims(p.t, nr);
-  lift(i);
+  const p = B.pcs[i]; if (!KIND[p.t].turns || p.fixed) return;
+  const old = [p.x, p.y, p.rot], pivot = p.t === "slab" ? cell : cellsP(B, i)[1];
+  const px = pivot % GW, py = pivot / GW | 0, nr = 1 - p.rot, [w, h] = dims(p.t, nr);
+  lift(B, i);
   const cand = [];
   for (let y = py - h + 1; y <= py; y++) for (let x = px - w + 1; x <= px; x++)
     cand.push([x, y, Math.hypot(x + w / 2 - px - 0.5, y + h / 2 - py - 0.5)]);
   cand.sort((a, b) => a[2] - b[2]);
   if (p.t === "slab") cand.unshift([old[0], old[1], 0]);   // a slab swings round its first cell when it can
-  const ok = cand.find(([x, y]) => fits(i, x, y, nr));
-  if (ok) put(i, ok[0], ok[1], nr); else put(i, old[0], old[1], old[2]);
+  const ok = cand.find(([x, y]) => fits(B, i, x, y, nr));
+  if (ok) put(B, i, ok[0], ok[1], nr); else put(B, i, old[0], old[1], old[2]);
   changed();
 }
 cv.addEventListener("pointerdown", e => {
   if (state !== "play" || drag) return;
   const x = e.clientX, y = e.clientY, lift0 = e.pointerType === "mouse" ? 0 : Math.min(64, c * 0.9 + 18);
   for (const sl of slots) if (inBox(sl, x, y)) {
-    const i = pcs.findIndex(p => p.t === sl.t && !p.on && !p.fixed);
+    const i = B.pcs.findIndex(p => p.t === sl.t && !p.on && !p.fixed);
     if (i < 0) return;
-    pcs[i].rot = 0;
+    B.pcs[i].rot = 0;
     const [w, h] = dims(sl.t, 0);
     drag = { i, fromTray: true, gox: w * c / 2, goy: h * c / 2, x, y, lift: lift0, moved: true, prev: null, id: e.pointerId };
     try { cv.setPointerCapture(e.pointerId); } catch (er) {}
     dirty = true; return;
   }
-  const cell = cellAt(x, y); if (cell < 0) return;
-  let i = upper[cell];
-  if (i >= 0 && pcs[i].fixed) return;
-  if (i < 0) i = ground[cell];
-  if (i < 0 || pcs[i].fixed) return;
-  const p = pcs[i];
+  const cell = cellUnder(x, y); if (cell < 0) return;
+  let i = B.upper[cell];
+  if (i >= 0 && B.pcs[i].fixed) return;
+  if (i < 0) i = B.ground[cell];
+  if (i < 0 || B.pcs[i].fixed) return;
+  const p = B.pcs[i];
   drag = { i, fromTray: false, gox: x - (gx + p.x * c), goy: y - (gy + p.y * c), x, y, sx: x, sy: y, lift: 0, lift0,
     moved: false, cell, prev: [p.x, p.y, p.rot], id: e.pointerId };
   try { cv.setPointerCapture(e.pointerId); } catch (er) {}
@@ -891,15 +1371,15 @@ cv.addEventListener("pointerdown", e => {
 cv.addEventListener("pointermove", e => {
   if (!drag || e.pointerId !== drag.id) return;
   drag.x = e.clientX; drag.y = e.clientY;
-  if (!drag.moved && Math.hypot(drag.x - drag.sx, drag.y - drag.sy) > 8) { drag.moved = true; drag.lift = drag.lift0; lift(drag.i); changed(); }
+  if (!drag.moved && Math.hypot(drag.x - drag.sx, drag.y - drag.sy) > 8) { drag.moved = true; drag.lift = drag.lift0; lift(B, drag.i); changed(); }
   dirty = true;
 });
 function endDrag(cancel) {
   const d = drag; drag = null; if (!d) return;
   if (!d.moved) { if (!cancel) turn(d.i, d.cell); dirty = true; return; }
   const s = cancel ? null : snapOf(d);
-  if (s && s.ok) put(d.i, s.x, s.y, pcs[d.i].rot);
-  else if ((s || cancel) && d.prev) put(d.i, d.prev[0], d.prev[1], d.prev[2]);
+  if (s && s.ok) put(B, d.i, s.x, s.y, B.pcs[d.i].rot);
+  else if ((s || cancel) && d.prev) put(B, d.i, d.prev[0], d.prev[1], d.prev[2]);
   changed();
 }
 cv.addEventListener("pointerup", e => { if (drag && e.pointerId === drag.id) endDrag(false); });
@@ -915,7 +1395,7 @@ function frame(t) {
     if (state === "raking") {
       rakeT = Math.min(1, rakeT + dt / RAKE_SECS);
       paintGravel(rakeT); dirty = true;
-      if (rakeT >= 1 && (endTimer += dt) > 0.7) { state = "done"; nextBtn.textContent = "next"; endBox.classList.remove("hidden"); }
+      if (rakeT >= 1 && (endTimer += dt) > 0.7) { state = "done"; endBox.classList.remove("hidden"); }
     }
     if (dirty) { draw(); dirty = false; }
   }
@@ -926,14 +1406,19 @@ addEventListener("resize", () => { layout(); });
 // handles for automated testing: play the generated solution through the game's own functions
 window.garden = {
   go: n => newLevel(n),
-  solve() {
-    pcs.forEach((p, i) => { if (!p.fixed) lift(i); });
-    solution.forEach((s, i) => { if (!s.fixed) put(i, s.x, s.y, s.rot); });
+  solve() {                                       // sets every loose piece where the solution has it, checking each fits
+    B.pcs.forEach((p, i) => { if (!p.fixed) lift(B, i); });
+    let fitted = true;
+    solution.forEach((s, i) => { if (s.fixed) return; if (!fits(B, i, s.x, s.y, s.rot)) fitted = false; put(B, i, s.x, s.y, s.rot); });
     changed();
+    return fitted;
   },
-  info: () => ({ level, N, state, pieces: pcs.filter(p => !p.fixed).length, fixed: pcs.filter(p => p.fixed).length,
-    types: pcs.map(p => p.t), broken: ev.broken, done: ev.done }),
-  api: { pcs: () => pcs, solution: () => solution, fits, put, lift, evaluate, cellsOf, dims, KIND, changed, layoutInfo: () => ({ gx, gy, c, slots }), N: () => N },
+  info: () => ({ level, W: GW, H: GH, state, mood: LP.mood, kind: LP.kind, shape: LP.shape, rules: rules.map(r => r.k),
+    pieces: B.pcs.filter(p => !p.fixed).length, fixed: B.pcs.filter(p => p.fixed).length, types: B.pcs.map(p => p.t), broken: ev.broken, done: ev.done }),
+  plan: n => { const g = makeGarden(n), P = g.P; return { kind: P.kind, mood: P.mood, shape: P.shape, W: g.W, H: g.H, rules: rulesOf(P).map(r => r.k),
+    pieces: g.sol.filter(s => !s.fixed).length, types: [...new Set(g.sol.map(s => s.t))] }; },
+  api: { B: () => B, solution: () => solution, fits, put, lift, evaluate, cellsOf, dims, KIND, changed, makeGarden, sandbox,
+    layoutInfo: () => ({ gx, gy, c, slots }) },
 };
 
 newLevel(level);
