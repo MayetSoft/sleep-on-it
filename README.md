@@ -28,11 +28,16 @@ icon-192.png           app icons
 icon-512.png
 .htaccess              Apache headers: content security policy limited to the site's own origin
 docs/CONVENTIONS.md    shared rules for every game
-tools/                 test helpers and the offline-list check (kept off the server)
+tools/                 build, deploy and test helpers (kept off the server)
+lang.js                French / English helper shared by every page
+site.json              site settings (Umami website id)
+js/ct.js               Umami statistics script, served from this site
+legal/index.html       legal notice and privacy page
 .github/workflows/     the deploy workflow
 games/<game>/
   index.html           the whole game in one file
   icon.png             picture used on the landing page
+  game.json            title and description in English and French
 games/ants/pictures/
   base.js              picture helpers, colour palette and the first 44 pictures
   set-01.js … set-10.js  further pictures, grouped by theme
@@ -41,31 +46,42 @@ games/ants/pictures/
 ## Running it locally
 
 ```
-python3 -m http.server 8000
+python3 tools/build.py
+python3 -m http.server 8000 --directory _site
 ```
 
 Then open http://localhost:8000. Service workers need `localhost` or HTTPS.
+
+`tools/build.py` builds the deployable site into `_site/`: it fills the landing page's game list from each `games/<slug>/game.json` (title and description in English and French), lists every file in the service worker's offline cache, and adds the Umami statistics script to every page once `site.json` holds the website id.
+
+## Languages
+
+Pages and games appear in French or English, following the browser's language preferences; the landing page has a switch, and the choice is remembered in the browser. The shared helper is `lang.js`; see `docs/CONVENTIONS.md`.
+
+## Statistics and legal notice
+
+Visits are measured with the self-hosted Umami at ct.mayetco.fr, like the other MayetSoft sites: `js/ct.js` is served from this site, Do Not Track is respected, and no cookie is set. The website id goes in `site.json`. The legal notice and privacy page is `legal/index.html`.
 
 ## Deploying
 
 Every push to `main` (that is, every merged pull request) deploys the site to https://sleep.mayetsoft.fr. The workflow in `.github/workflows/deploy.yml`:
 
-1. checks that every page, icon and picture script is in the service worker's offline list (`tools/check_offline_list.py`; this check also runs on every pull request);
-2. writes a fresh cache name into `sw.js`, so phones that installed the app fetch the new files;
-3. uploads the site over FTPS with `tools/deploy_ftp.sh` (lftp), sending new and changed files and leaving everything else on the server in place;
-4. checks that the live site answers and serves the new `sw.js`.
+1. builds the site into `_site/` with `tools/build.py`, giving the service worker a fresh cache name so phones that installed the app fetch the new files (the build also runs on every pull request, and fails if a game's `game.json`, icon or page is missing);
+2. uploads `_site/` over FTPS with `tools/deploy_ftp.sh` (lftp), sending new and changed files and leaving everything else on the server in place;
+3. checks that the live site answers and serves the new `sw.js`.
 
 `docs/`, `tools/`, `.github/` and `README.md` stay in the repository. The `.htaccess` file is uploaded and sets the security headers.
 
 A deploy can also be started by hand from the repository's Actions tab ("deploy", then "Run workflow"), or run from a computer with lftp installed:
 
 ```
+python3 tools/build.py
 FTP_HOST=<host> FTP_USER=<user> LFTP_PASSWORD=<password> tools/deploy_ftp.sh
 ```
 
 The workflow reads three repository secrets: `DEPLOY_FTP_HOST`, `DEPLOY_FTP_USERNAME` and `DEPLOY_FTP_PASSWORD`. The FTP account opens straight into the site's document root.
 
-When a file is added to a game, add it to the `FILES` list in `sw.js`; the check names any file that is missing.
+New files are picked up by the build automatically.
 
 ## Adding an Ants picture
 

@@ -1,0 +1,7 @@
+{
+  "umami": {
+    "src": "/js/ct.js",
+    "host": "https://ct.mayetco.fr",
+    "websiteId": ""
+  }
+}

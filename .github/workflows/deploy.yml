@@ -16,8 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Every site file is in the offline list
-        run: python3 tools/check_offline_list.py
+      - name: The site builds, with every game complete
+        run: python3 tools/build.py
 
   deploy:
     needs: test
@@ -29,11 +29,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # A new cache name on every deploy, so installed copies fetch the new files.
-      - name: Stamp the service worker cache name
-        run: |
-          sed -i -E "s/const CACHE = \"[^\"]+\";/const CACHE = \"sleep-on-it-${GITHUB_SHA::8}\";/" sw.js
-          grep -q "sleep-on-it-${GITHUB_SHA::8}" sw.js
+      # Builds _site/: game list, offline list, statistics script, and a new cache name
+      # on every deploy so installed copies fetch the new files.
+      - name: Build the site
+        run: python3 tools/build.py --cache "sleep-on-it-${GITHUB_SHA::8}"
 
       # lftp keeps TLS on both the control and data connections, and retries dropped transfers.
       - name: Upload over FTPS
