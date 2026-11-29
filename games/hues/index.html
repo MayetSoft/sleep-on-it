@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1619">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Hue shelf</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #1a1619; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
+    color: #efe4d4; background: #2a2226; border: 1px solid #6a5a5c; border-radius: 6px;
+    min-width: 104px; height: 46px; padding: 0 16px; cursor: pointer; }
+  button:active { background: #211b1e; }
+  button:focus-visible, #home:focus-visible { outline: 2px solid #efe4d4; outline-offset: 3px; }
+  #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #ab9e95; text-decoration: none; }
+  #lvl { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 12px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #ab9e95; }
+  #rules { position: fixed; margin: 0; text-align: center; font: 13px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #c9bcb0; }
+  #tools { position: fixed; display: flex; justify-content: space-between; }
+  #tools button { min-width: 0; padding: 0 14px; font-size: 13px; color: #c9bcb0; }
+  #rulesBtn { background: none !important; border-color: transparent !important; padding: 0 4px !important; }
+  #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; }
+  .hidden { display: none !important; }
+  .gone { visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+<div id="lvl"></div>
+<p id="rules" class="hidden"></p>
+<div id="tools"><button id="rulesBtn"><span class="en">rules</span><span class="fr">règles</span></button><button id="undo"><span class="en">undo</span><span class="fr">annuler</span></button></div>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
+<script>
+"use strict";
+// ---------- puzzle core ----------
+// seeded random (mulberry32)
+let seed = 0;
+function rnd() {
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function seedFor(n) {            // a fixed scramble of the level number
+  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+
+// ---------- colour: OKLab, a perceptual space where equal distances look like equal steps ----------
+function labToLinear(c) {
+  const L = c[0], a = c[1], b = c[2];
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s];
+}
+const inGamut = c => labToLinear(c).every(v => v > -0.0008 && v < 1.0008);
+function toRGB(c) {
+  return labToLinear(c).map(v => {
+    v = Math.min(1, Math.max(0, v));
+    return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+  });
+}
+const fromLCh = (L, C, hDeg) => [L, C * Math.cos(hDeg * Math.PI / 180), C * Math.sin(hDeg * Math.PI / 180)];
+const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+const LMIN = 0.47, LMAX = 0.91;  // lightness kept in this band so every colour stands out from the night background
+const FLOOR = 0.04;              // no two colours of a level are closer than this (OKLab distance), so they stay apart at night
+
+// ---------- levels ----------
+const TOTAL = 200;
+const THEMES = ["books", "jars", "yarn"];
+const hardFor = lv => lv > 8 && lv % 5 === 0;   // every fifth level, a bigger and finer shelf
+// R shelves of C objects; step is the planned colour distance between neighbours; pins are fixed objects
+function specFor(lv) {
+  const theme = lv <= 3 ? 0 : lv % 3;
+  if (lv <= 8) return { lv, R: 1, C: [6, 7, 8, 8, 8, 8, 8, 8][lv - 1], theme, hard: false,
+    step: [0.11, 0.1, 0.092, 0.088, 0.084, 0.08, 0.077, 0.074][lv - 1], ends: lv <= 4 ? 2 : 1, corners: 0, extra: 0 };
+  const hard = hardFor(lv), t = (lv - 9) / (TOTAL - 9);
+  let R = lv <= 20 ? 2 : lv <= 42 ? 3 : lv <= 80 ? 4 : lv <= 135 ? 5 : 6;
+  if (hard) R = Math.min(6, R + 1);
+  const C = 6 + seedFor(lv * 7 + 3) % (R >= 6 ? 2 : 3);
+  let step = 0.084 - 0.03 * t;
+  let corners = t < 0.12 ? 4 : t < 0.45 ? 3 : 2;
+  let extra = Math.max(0, Math.round(R * C * (0.1 - 0.25 * t)));
+  if (hard) { step *= 0.9; corners = Math.max(2, corners - 1); extra = 0; }
+  return { lv, R, C, theme, hard, step, ends: 0, corners, extra };
+}
+
+// a smooth colour field over the shelf, x and y from 0 to 1. "arc": hue turns along the shelf, light and
+// colourfulness change from shelf to shelf. "corners": four corner colours blended across rows and columns.
+function arcField(sp, tg) {
+  const { R, C } = sp, one = R === 1;
+  const Cx = 0.075 + rnd() * 0.075, across = tg * (C - 1), down = tg * (R - 1);
+  const lx = (rnd() * 2 - 1) * Math.min(one ? 0.34 : 0.12, across * 0.7);
+  const dh = (rnd() < 0.5 ? -1 : 1) * Math.sqrt(Math.max(0, across * across - lx * lx)) / Cx * 180 / Math.PI;
+  if (Math.abs(dh) > 280) return null;
+  const dL = (rnd() < 0.5 ? -1 : 1) * down * (0.7 + rnd() * 0.25);
+  const dC = (rnd() < 0.5 ? -1 : 1) * Math.sqrt(Math.max(0, down * down - dL * dL)) * 0.8;
+  const hy = (rnd() * 2 - 1) * 14, h0 = rnd() * 360;
+  const span = Math.abs(lx) + Math.abs(dL);
+  if (span > LMAX - LMIN) return null;
+  const L0 = LMIN + rnd() * (LMAX - LMIN - span) + Math.max(0, -lx) + Math.max(0, -dL);
+  if (Cx + Math.min(0, dC) < 0.035) return null;
+  return (x, y) => fromLCh(L0 + lx * x + dL * y, Cx + dC * y, h0 + dh * x + hy * y);
+}
+function cornerField(sp, tg) {
+  const { R, C } = sp;
+  const ch = rnd() * 0.04, ca = rnd() * 6.283;
+  const mid = [0.6 + rnd() * 0.14, ch * Math.cos(ca), ch * Math.sin(ca)];
+  const norm = v => { const k = Math.hypot(...v); return v.map(x => x / k); };
+  const th = rnd() * 6.283, ph = th + (rnd() < 0.5 ? 1 : -1) * (1.571 + (rnd() * 2 - 1) * 0.4);
+  const u = norm([(rnd() * 2 - 1) * 0.4, Math.cos(th), Math.sin(th)]);
+  const v = norm([(0.7 + rnd() * 0.6) * (rnd() < 0.5 ? 1 : -1), Math.cos(ph), Math.sin(ph)]);
+  const ux = tg * (C - 1), vy = tg * (R - 1);
+  const k = [];
+  for (let j = 0; j < 4; j++) {
+    const sx = (j & 1) ? 0.5 : -0.5, sy = (j & 2) ? 0.5 : -0.5, w = tg * (0.3 + rnd() * 0.9);
+    const wd = norm([rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1]);
+    k.push([0, 1, 2].map(d => mid[d] + sx * ux * u[d] + sy * vy * v[d] + w * wd[d]));
+  }
+  return (x, y) => [0, 1, 2].map(d => (k[0][d] * (1 - x) + k[1][d] * x) * (1 - y) + (k[2][d] * (1 - x) + k[3][d] * x) * y);
+}
+
+function neighbours(R, C) {
+  const nb = [];
+  for (let i = 0; i < R * C; i++) {
+    const r = (i / C) | 0, c = i % C, l = [];
+    if (c > 0) l.push(i - 1); if (c < C - 1) l.push(i + 1);
+    if (r > 0) l.push(i - C); if (r < R - 1) l.push(i + C);
+    nb.push(l);
+  }
+  return nb;
+}
+// the ways the shelf can be flipped or turned onto itself (each a map cell -> cell), the plain one left out
+function symmetries(R, C) {
+  const maps = [], f = [
+    (r, c) => [r, C - 1 - c], (r, c) => [R - 1 - r, c], (r, c) => [R - 1 - r, C - 1 - c]];
+  if (R === C) f.push((r, c) => [c, r], (r, c) => [C - 1 - c, R - 1 - r], (r, c) => [c, R - 1 - r], (r, c) => [C - 1 - c, r]);
+  for (const g of f) {
+    const m = []; let same = true;
+    for (let i = 0; i < R * C; i++) { const [a, b] = g((i / C) | 0, i % C); m.push(a * C + b); if (a * C + b !== i) same = false; }
+    if (!same) maps.push(m);
+  }
+  return maps;
+}
+
+// neighbour steps (mean, smallest, largest) and the closest pair of colours that are not neighbours
+function measure(sp, cols, nb) {
+  let sum = 0, k = 0, minNb = 9, maxNb = 0, minFar = 9;
+  for (let i = 0; i < cols.length; i++) for (let j = i + 1; j < cols.length; j++) {
+    const d = dist(cols[i], cols[j]);
+    if (nb[i].includes(j)) { sum += d; k++; minNb = Math.min(minNb, d); maxNb = Math.max(maxNb, d); }
+    else minFar = Math.min(minFar, d);
+  }
+  return { mean: sum / k, minNb, maxNb, minFar };
+}
+
+function pinsFor(sp) {
+  const { R, C } = sp, n = R * C, pins = new Uint8Array(n);
+  if (R === 1) {
+    if (sp.ends === 2) pins[0] = pins[C - 1] = 1; else pins[rnd() < 0.5 ? 0 : C - 1] = 1;
+    return pins;
+  }
+  const corners = shuffle([0, C - 1, (R - 1) * C, n - 1]);
+  for (let j = 0; j < sp.corners; j++) pins[corners[j]] = 1;
+  // a square shelf with two opposite corners pinned can still be mirrored on its diagonal: pin one more
+  for (let j = sp.corners; j < 4 && !breaksSymmetry(R, C, pins); j++) pins[corners[j]] = 1;
+  const others = shuffle([...Array(n).keys()].filter(i => !pins[i]));
+  for (let j = 0; j < sp.extra && j < others.length; j++) pins[others[j]] = 1;
+  return pins;
+}
+const breaksSymmetry = (R, C, pins) => symmetries(R, C).every(m => m.some((to, i) => pins[i] && to !== i));
+
+// The answer is unique. Call two colours "close" when they are no further apart than the largest step between
+// neighbours in the intended order. generate() keeps only gradients in which every pair of colours that are not
+// neighbours is clearly further apart than that, so the close pairs are exactly the neighbour pairs of the shelf.
+// An order in which every neighbour pair is close therefore maps the shelf's neighbour pattern onto itself: it is
+// the intended order, or the intended order flipped or turned. Pins that some flip or turn would move rule those out.
+const SAFE = 1.08;               // non-neighbours are at least this many times further apart than any neighbours
+function unique(sp, m, pins) { return m.minFar >= m.maxNb * SAFE && breaksSymmetry(sp.R, sp.C, pins); }
+
+// the starting order: every free object moved, most of them away from home
+function scramble(sp, pins) {
+  const n = sp.R * sp.C, free = []; for (let i = 0; i < n; i++) if (!pins[i]) free.push(i);
+  let perm;
+  for (let a = 0; a < 50; a++) {
+    perm = shuffle(free.slice());
+    let still = 0; for (let k = 0; k < free.length; k++) still += perm[k] === free[k];
+    if (still <= Math.floor(free.length * 0.08)) break;
+  }
+  const at = [...Array(n).keys()];
+  for (let k = 0; k < free.length; k++) at[free[k]] = perm[k];
+  return at;
+}
+
+function generate(lv) {
+  const sp = specFor(lv), base = seedFor(lv), nb = neighbours(sp.R, sp.C), n = sp.R * sp.C;
+  for (let a = 0; a < 20000; a++) {
+    seed = (base + Math.imul(a, 0x9e3779b1)) | 0;
+    const tg = sp.step * Math.pow(0.97, Math.floor(a / 600));   // if nothing fits, plan slightly closer steps
+    const field = sp.R === 1 || rnd() < 0.55 ? arcField(sp, tg) : cornerField(sp, tg);
+    if (!field) continue;
+    const cols = []; let ok = true;
+    for (let i = 0; i < n && ok; i++) {
+      const c = field(sp.C > 1 ? (i % sp.C) / (sp.C - 1) : 0, sp.R > 1 ? ((i / sp.C) | 0) / (sp.R - 1) : 0);
+      if (c[0] < LMIN - 0.005 || c[0] > LMAX + 0.005 || !inGamut(c)) ok = false;
+      cols.push(c);
+    }
+    if (!ok) continue;
+    const m = measure(sp, cols, nb);
+    if (m.mean < tg * 0.82 || m.mean > tg * 1.25 || m.minNb < Math.max(FLOOR, tg * 0.7) || m.maxNb > m.minNb * 1.8) continue;
+    const pins = pinsFor(sp);
+    if (!unique(sp, m, pins)) continue;
+    const look = []; for (let i = 0; i < n; i++) look.push([rnd(), rnd(), rnd(), rnd()]);
+    return { ...sp, n, cols, rgb: cols.map(toRGB), pins, start: scramble(sp, pins), look, m, tries: a + 1 };
+  }
+  return null;
+}
+// ---------- end core ----------
+
+// ---------- look ----------
+const NIGHT = "#1a1619";
+const SEL = "#f4ead8";
+const PIN = { rim: "#6f5020", body: "#cfa24a", shine: "#f7e2a2" };
+const DECOR = [
+  { aspect: 2.5, minAspect: 1.55, board: 0.17, frame: "#5d402c", back: "#2e231d", plank: "#7b5639", lip: "#9a7150" },   // bookshelf
+  { aspect: 1.35, minAspect: 1.05, board: 0.15, frame: "#4f5448", back: "#272a25", plank: "#767a66", lip: "#98a089" },  // pantry
+  { aspect: 1.0, minAspect: 0.92, board: 0.13, frame: "#6a4d2c", back: "#2b2017", plank: "#8f6d40", lip: "#a88553" },   // basket
+];
+const WORDS = [
+  { en: ["books", "book"], fr: ["livres", "un", "marqués"] },
+  { en: ["jars", "jar"], fr: ["bocaux", "un", "marqués"] },
+  { en: ["skeins", "skein"], fr: ["pelotes", "une", "marquées"] },
+];
+
+// ---------- dom ----------
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const endBox = document.getElementById("end");
+const nextBtn = document.getElementById("next");
+const lvlLabel = document.getElementById("lvl");
+const rulesText = document.getElementById("rules");
+const tools = document.getElementById("tools");
+const rulesBtn = document.getElementById("rulesBtn");
+const undoBtn = document.getElementById("undo");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+document.title = sleepLang.tr("Hue shelf", "Étagère de couleurs");
+
+const store = {
+  get(k) { try { return localStorage.getItem("hues." + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem("hues." + k, v); } catch (e) {} },
+};
+
+// ---------- level state ----------
+let level = Math.min(TOTAL, Math.max(1, parseInt(store.get("level"), 10) || 1));
+let P, at, undoStack, state, wonAt, selected = -1, press = null, anim = new Map(), dirty = true;
+const ahead = new Map();         // the next shelf, built while the player sorts this one
+
+function rulesFor(p) {
+  const w = WORDS[p.theme], many = p.R > 1;
+  return sleepLang.tr(
+    `tap two ${w.en[0]} to swap them, or drag one onto another, until the colours run smoothly` +
+      (many ? " along each shelf and from shelf to shelf" : "") + `. ${w.en[0]} with a brass pin stay where they are.`,
+    `touchez deux ${w.fr[0]} pour les échanger, ou faites-en glisser ${w.fr[1]} sur ${w.fr[1]} autre, jusqu'à ce que les couleurs forment un dégradé régulier` +
+      (many ? " le long de chaque étagère et d'une étagère à l'autre" : "") + `. les ${w.fr[0]} ${w.fr[2]} d'une épingle en laiton restent en place.`);
+}
+
+function newLevel(lv) {
+  level = lv;
+  lvlLabel.textContent = lv + " / " + TOTAL;
+  P = ahead.get(lv) || generate(lv);
+  ahead.clear();
+  at = P.start.slice(); undoStack = []; selected = -1; press = null; anim.clear();
+  try {
+    const b = JSON.parse(store.get("board"));
+    if (b && b.lv === lv && Array.isArray(b.a) && b.a.length === P.n &&
+      [...b.a].sort((x, y) => x - y).every((v, i) => v === i) && b.a.every((v, i) => !P.pins[i] || v === i)) at = b.a;
+  } catch (e) {}
+  state = "play"; wonAt = 0;
+  endBox.classList.add("hidden"); tools.classList.remove("gone");
+  rulesText.textContent = rulesFor(P);
+  rulesText.classList.toggle("hidden", lv !== 1);
+  rulesBtn.classList.toggle("gone", lv === 1);
+  layout();
+  check(false);
+  const nx = lv % TOTAL + 1;
+  setTimeout(() => { if (level === lv && !ahead.has(nx)) ahead.set(nx, generate(nx)); }, 700);
+}
+
+function check(fresh) {
+  dirty = true;
+  if (fresh) store.set("board", JSON.stringify({ lv: level, a: at }));
+  if (state === "play" && at.every((v, i) => v === i)) {
+    state = "won"; wonAt = performance.now(); selected = -1;
+    store.set("level", String(level % TOTAL + 1));        // progress is kept the moment the shelf is done
+    setTimeout(() => {
+      if (state !== "won") return;
+      endBox.classList.remove("hidden"); tools.classList.add("gone"); nextBtn.focus({ preventScroll: true });
+    }, calm.matches ? 300 : 1300);
+  }
+}
+
+// ---------- moves ----------
+const SLIDE = () => calm.matches ? 0 : 230;
+function swap(p, q, record, fromX, fromY) {
+  const a = at[p], b = at[q], now = performance.now();
+  const [px, py] = cellXY(p), [qx, qy] = cellXY(q);
+  anim.set(a, { dx: (fromX ?? px) - qx, dy: (fromY ?? py) - qy, t0: now });   // a slides from p (or the drop point) to q
+  anim.set(b, { dx: qx - px, dy: qy - py, t0: now });
+  at[p] = b; at[q] = a;
+  if (record) { undoStack.push([p, q]); if (undoStack.length > 500) undoStack.shift(); }
+  check(true);
+}
+function undo() {
+  if (state !== "play" || !undoStack.length) return;
+  selected = -1;
+  const [p, q] = undoStack.pop();
+  swap(p, q, false);
+}
+
+// ---------- layout ----------
+let W, H, dpr, cw, ch, board, pad, ox, oy, gw, gh;
+function layout() {
+  W = innerWidth; H = innerHeight; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+  const d = DECOR[P.theme], { R, C } = P;
+  const rw = Math.min(W - 32, 440);
+  rulesText.style.width = rw + "px"; rulesText.style.left = Math.round((W - rw) / 2) + "px";
+  const showRules = !rulesText.classList.contains("hidden");
+  const top = 46, bottom = 78 + (showRules ? rulesText.offsetHeight + 12 : 0);
+  const maxW = Math.min(W - 6, 640);
+  cw = Math.min(maxW / (C + 0.4), 72);         // room for C objects and the frame on both sides
+  pad = Math.max(6, Math.round(cw * 0.2));
+  board = Math.max(5, Math.round(cw * d.board));
+  ch = cw * d.aspect;
+  const availH = H - top - bottom - pad;
+  if (R * (ch + board) > availH) {
+    ch = availH / R - board;
+    if (ch < cw * d.minAspect) { cw = ch / d.minAspect; board = Math.max(5, Math.round(cw * d.board)); ch = availH / R - board; ch = Math.min(ch, cw * d.aspect); }
+  }
+  cw = Math.floor(cw); ch = Math.floor(ch);
+  pad = Math.max(6, Math.round(cw * 0.2));
+  gw = cw * C; gh = R * (ch + board);
+  ox = Math.round((W - gw) / 2);
+  oy = Math.round(top + pad + Math.max(0, (H - top - bottom - pad - gh) * 0.42));
+  const below = oy + gh + pad * 0.5 + 16;
+  rulesText.style.top = below + "px";
+  const toolsTop = below + (showRules ? rulesText.offsetHeight + 10 : 0);
+  const tw = Math.max(gw + 2 * pad, 240);
+  tools.style.left = Math.round((W - tw) / 2) + "px"; tools.style.width = tw + "px"; tools.style.top = toolsTop + "px";
+  endBox.style.top = toolsTop + "px";
+  anim.clear();
+  dirty = true;
+}
+const cellXY = i => [ox + (i % P.C) * cw, oy + ((i / P.C) | 0) * (ch + board)];
+function cellAt(x, y) {
+  const c = Math.floor((x - ox) / cw), r = Math.floor((y - oy) / (ch + board));
+  return c >= 0 && r >= 0 && c < P.C && r < P.R ? r * P.C + c : -1;
+}
+
+// ---------- drawing ----------
+const css = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+const mix = (c, to, k) => `rgb(${Math.round(c[0] + (to[0] - c[0]) * k)},${Math.round(c[1] + (to[1] - c[1]) * k)},${Math.round(c[2] + (to[2] - c[2]) * k)})`;
+const BLACK = [14, 10, 12], WHITE = [255, 250, 240];
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+}
+function pin(x, y, r) {
+  ctx.fillStyle = PIN.rim; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.fillStyle = PIN.body; ctx.beginPath(); ctx.arc(x, y, r * 0.74, 0, 7); ctx.fill();
+  ctx.fillStyle = PIN.shine; ctx.beginPath(); ctx.arc(x - r * 0.25, y - r * 0.25, r * 0.28, 0, 7); ctx.fill();
+}
+
+function drawFurniture(glow) {
+  const d = DECOR[P.theme], fx = ox - pad, fy = oy - pad, fw = gw + 2 * pad, fh = gh + pad;
+  if (glow > 0) {                     // a soft warm light around the finished shelf
+    const cx = fx + fw / 2, cy = fy + fh / 2, rad = Math.max(fw, fh) * 0.85;
+    const g = ctx.createRadialGradient(cx, cy, Math.min(fw, fh) * 0.3, cx, cy, rad);
+    g.addColorStop(0, `rgba(255,214,150,${0.3 * glow})`); g.addColorStop(1, "rgba(255,214,150,0)");
+    ctx.fillStyle = g; ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+  }
+  if (P.theme === 2) {                // a wicker basket: rounded rim, woven bands between rows
+    ctx.save();
+    ctx.fillStyle = d.frame; rr(fx, fy, fw, fh, pad * 1.2); ctx.fill(); ctx.clip();
+    ctx.fillStyle = d.back; ctx.fillRect(ox, oy, gw, gh);
+    ctx.fillStyle = "rgba(0,0,0,0.18)";
+    for (let x = ox + cw / 2; x < ox + gw; x += cw / 2) ctx.fillRect(Math.round(x), oy, 1, gh);
+    for (let r = 0; r < P.R; r++) {
+      const y = oy + r * (ch + board) + ch, seg = Math.max(6, Math.round(board * 1.6));
+      for (let x = fx, k = r; x < fx + fw; x += seg, k++) {
+        ctx.fillStyle = k % 2 ? d.plank : d.lip;
+        ctx.fillRect(x, y, Math.min(seg, fx + fw - x), Math.ceil(board / 2));
+        ctx.fillStyle = k % 2 ? d.lip : d.plank;
+        ctx.fillRect(x, y + Math.ceil(board / 2), Math.min(seg, fx + fw - x), board - Math.ceil(board / 2));
+      }
+    }
+    ctx.restore();
+  } else {                            // a bookcase or a painted pantry cupboard
+    ctx.fillStyle = d.frame; ctx.fillRect(fx, fy, fw, fh);
+    ctx.fillStyle = d.back; ctx.fillRect(ox, oy, gw, gh);
+    for (let r = 0; r < P.R; r++) {
+      const y = oy + r * (ch + board) + ch;
+      ctx.fillStyle = "rgba(0,0,0,0.22)"; ctx.fillRect(ox, y + board, gw, Math.round(board * 0.7));
+      ctx.fillStyle = d.plank; ctx.fillRect(fx, y, fw, board);
+      ctx.fillStyle = d.lip; ctx.fillRect(fx, y, fw, Math.max(1, Math.round(board * 0.22)));
+      if (P.theme === 1) {            // scalloped shelf paper along each pantry shelf
+        ctx.fillStyle = "#d8ccb2";
+        const s = Math.max(5, Math.round(cw / 5));
+        for (let x = ox + s / 2; x < ox + gw; x += s) { ctx.beginPath(); ctx.arc(x, y + board, s / 2, 0, Math.PI); ctx.fill(); }
+      }
+    }
+    if (glow > 0) { ctx.fillStyle = `rgba(255,222,170,${0.12 * glow})`; ctx.fillRect(ox, oy, gw, gh); }
+  }
+}
+
+function drawItem(it, x, y, lift) {
+  const c = P.rgb[it], v = P.look[it], fill = css(c);
+  y -= lift;
+  if (P.theme === 0) {                // a book standing on the shelf, spine out
+    const gap = Math.max(2, Math.round(cw * 0.07));
+    const bw = Math.round((cw - gap) * (0.84 + 0.16 * v[0])), bh = Math.round(ch * (0.76 + 0.21 * v[1]));
+    const bx = Math.round(x + (cw - bw) / 2), by = y + ch - bh;
+    ctx.fillStyle = fill; rr(bx, by, bw, bh, Math.min(3, bw * 0.1)); ctx.fill();
+    ctx.fillStyle = mix(c, BLACK, 0.3);
+    const band = Math.max(2, Math.round(bh * 0.03));
+    ctx.fillRect(bx, by + Math.round(bh * 0.09), bw, band); ctx.fillRect(bx, by + Math.round(bh * 0.87), bw, band);
+    if (v[2] < 0.65) { ctx.fillStyle = mix(c, WHITE, 0.35); ctx.fillRect(bx + Math.round(bw * 0.25), by + Math.round(bh * (0.28 + 0.12 * v[3])), Math.round(bw * 0.5), Math.max(3, Math.round(bh * 0.1))); }
+    return [bx + bw / 2, by + Math.max(bw * 0.32, 8), bx, by, bw, bh];
+  }
+  if (P.theme === 1) {                // a glass jar of something, with a lid
+    const jw = Math.round(cw * (0.74 + 0.14 * v[0])), jh = Math.round(ch * (0.6 + 0.16 * v[1]));
+    const jx = Math.round(x + (cw - jw) / 2), jy = y + ch - jh, m = Math.max(2, Math.round(jw * 0.07));
+    ctx.fillStyle = "rgba(205,222,232,0.16)"; rr(jx, jy, jw, jh, jw * 0.2); ctx.fill();
+    ctx.fillStyle = fill; rr(jx + m, jy + Math.round(jh * 0.16), jw - 2 * m, Math.round(jh * 0.84) - m, jw * 0.16); ctx.fill();
+    ctx.strokeStyle = "rgba(215,228,238,0.5)"; ctx.lineWidth = 1.5; rr(jx + 0.75, jy + 0.75, jw - 1.5, jh - 1.5, jw * 0.2); ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.24)"; ctx.fillRect(jx + Math.round(jw * 0.16), jy + Math.round(jh * 0.26), Math.max(2, Math.round(jw * 0.07)), Math.round(jh * 0.46));
+    const lh = Math.max(5, Math.round(ch * 0.11)), lw = Math.round(jw * 0.8), lx = Math.round(x + (cw - lw) / 2), ly = jy - lh + 1;
+    if (v[2] < 0.5) {               // a metal lid
+      ctx.fillStyle = "#a9adb3"; rr(lx, ly, lw, lh, 2); ctx.fill();
+      ctx.fillStyle = "#7d8187"; ctx.fillRect(lx, ly + Math.round(lh * 0.55), lw, Math.max(1, Math.round(lh * 0.2)));
+    } else {                        // a cloth cap tied with string
+      ctx.fillStyle = "#e8dac0"; rr(lx - 2, ly - 1, lw + 4, lh + 3, 3); ctx.fill();
+      ctx.fillStyle = "#c3ae8c";
+      for (let k = 0; k < 4; k++) ctx.fillRect(lx + Math.round((k + 0.5) * lw / 4) - 1, ly, 2, lh + 1);
+      ctx.fillStyle = "#8f6b43"; ctx.fillRect(lx - 2, ly + lh, lw + 4, 2);
+    }
+    return [x + cw / 2, ly + lh / 2, jx, ly, jw, jh + lh];
+  }
+  // a skein of yarn in the basket
+  const r = Math.min(cw, ch) * (0.4 + 0.05 * v[0]), cx = x + cw / 2, cy = y + ch - r - Math.max(2, ch * 0.04);
+  ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.clip();
+  ctx.translate(cx, cy); ctx.rotate(v[1] * Math.PI);
+  ctx.lineWidth = Math.max(1.5, r * 0.08);
+  ctx.strokeStyle = mix(c, BLACK, 0.32);
+  for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.ellipse(0, k * r * 0.34, r * 1.05, r * 0.36, 0, 0.15, Math.PI - 0.15); ctx.stroke(); }
+  ctx.rotate(1.1 + v[2]);
+  ctx.strokeStyle = mix(c, WHITE, 0.28);
+  for (let k = -1; k <= 1; k++) { ctx.beginPath(); ctx.ellipse(0, k * r * 0.4, r * 1.05, r * 0.3, 0, Math.PI + 0.3, 2 * Math.PI - 0.3); ctx.stroke(); }
+  ctx.restore();
+  ctx.strokeStyle = fill; ctx.lineWidth = Math.max(1.5, r * 0.09); ctx.beginPath();
+  const side = v[3] < 0.5 ? -1 : 1;
+  ctx.moveTo(cx + side * r * 0.7, cy + r * 0.7);
+  ctx.quadraticCurveTo(cx + side * r * 1.05, cy + r * 1.0, cx + side * r * 0.55, cy + r * 1.02);
+  ctx.stroke();
+  return [cx + r * 0.42, cy - r * 0.42, cx - r, cy - r, 2 * r, 2 * r];
+}
+
+function draw(now) {
+  dirty = false;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = NIGHT; ctx.fillRect(0, 0, W, H);
+  let glow = 0;
+  if (state === "won") {
+    const t = (now - wonAt) / 1000;
+    glow = calm.matches ? 1 : Math.min(1, t / 1.6) * (0.9 + 0.1 * Math.cos(Math.max(0, t - 1.6) * 0.9));
+  }
+  drawFurniture(glow);
+  const pr = Math.max(4, Math.min(cw, ch) * 0.11), lift = Math.round(Math.min(ch * 0.07, 9));
+  const later = [];
+  for (let i = 0; i < P.n; i++) {
+    const it = at[i];
+    if (press && press.drag && press.cell === i) continue;
+    let [x, y] = cellXY(i);
+    const a = anim.get(it);
+    if (a) {
+      const k = SLIDE() ? Math.min(1, (now - a.t0) / SLIDE()) : 1, e = 1 - (1 - k) * (1 - k) * (1 - k);
+      if (k >= 1) anim.delete(it); else { x += a.dx * (1 - e); y += a.dy * (1 - e); later.push([i, it, x, y]); continue; }
+    }
+    if (i === selected) { later.push([i, it, x, y]); continue; }
+    const s = drawItem(it, x, y, 0);
+    if (P.pins[i]) pin(s[0], s[1], pr);
+  }
+  for (const [i, it, x, y] of later) {
+    const up = i === selected ? lift : 0;
+    const s = drawItem(it, x, y, up);
+    if (i === selected) {             // the chosen object lifts a little, with a pale outline
+      ctx.strokeStyle = SEL; ctx.lineWidth = 2; rr(s[2] - 3, s[3] - 3, s[4] + 6, s[5] + 6, 5); ctx.stroke();
+    }
+  }
+  if (press && press.drag) {          // the dragged object follows the finger; its landing place is outlined
+    const t = cellAt(press.x, press.y);
+    if (t >= 0 && t !== press.cell && !P.pins[t]) {
+      const [tx, ty] = cellXY(t);
+      ctx.strokeStyle = "rgba(244,234,216,0.6)"; ctx.lineWidth = 2; rr(tx + 2, ty + 2, cw - 4, ch - 4, 5); ctx.stroke();
+    }
+    const s = drawItem(at[press.cell], press.x - press.gx, press.y - press.gy, 0);
+    ctx.strokeStyle = SEL; ctx.lineWidth = 2; rr(s[2] - 3, s[3] - 3, s[4] + 6, s[5] + 6, 5); ctx.stroke();
+  }
+}
+
+// ---------- input: tap one object then another to swap them, or drag one onto another ----------
+cv.addEventListener("pointerdown", e => {
+  if (state !== "play" || press) return;
+  const i = cellAt(e.clientX, e.clientY);
+  if (i < 0) { if (selected >= 0) { selected = -1; dirty = true; } return; }
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  const [x, y] = cellXY(i);
+  press = { id: e.pointerId, cell: i, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, gx: e.clientX - x, gy: e.clientY - y, drag: false };
+});
+cv.addEventListener("pointermove", e => {
+  if (!press || e.pointerId !== press.id) return;
+  press.x = e.clientX; press.y = e.clientY;
+  if (!press.drag && !P.pins[press.cell] && Math.hypot(press.x - press.sx, press.y - press.sy) > 8) { press.drag = true; selected = -1; anim.delete(at[press.cell]); }
+  if (press.drag) dirty = true;
+});
+function release(e) {
+  if (!press || e.pointerId !== press.id) return;
+  const p = press; press = null; dirty = true;
+  if (state !== "play") return;
+  if (p.drag) {
+    const t = cellAt(p.x, p.y), fx = p.x - p.gx, fy = p.y - p.gy;
+    if (t >= 0 && t !== p.cell && !P.pins[t] && e.type === "pointerup") swap(p.cell, t, true, fx, fy);
+    else { const [x, y] = cellXY(p.cell); anim.set(at[p.cell], { dx: fx - x, dy: fy - y, t0: performance.now() }); }
+    return;
+  }
+  const i = p.cell;
+  if (P.pins[i]) { selected = -1; return; }                 // pinned objects stay put
+  if (selected < 0) selected = i;
+  else if (selected === i) selected = -1;
+  else { const s = selected; selected = -1; swap(s, i, true); }
+}
+cv.addEventListener("pointerup", release);
+cv.addEventListener("pointercancel", release);
+undoBtn.addEventListener("click", undo);
+rulesBtn.addEventListener("click", () => { rulesText.classList.toggle("hidden"); layout(); });
+nextBtn.addEventListener("click", () => newLevel(level % TOTAL + 1));
+addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "z") { e.preventDefault(); undo(); } });
+
+// ---------- loop: about 30 frames a second, and only while something changes ----------
+let last = 0;
+function frame(t) {
+  if (t - last >= 30) {
+    last = t;
+    const moving = anim.size > 0 || (state === "won" && (!calm.matches || t - wonAt < 400));
+    if (dirty || moving) draw(t);
+  }
+  requestAnimationFrame(frame);
+}
+addEventListener("resize", () => { layout(); });
+calm.addEventListener && calm.addEventListener("change", () => { dirty = true; });
+
+newLevel(level);
+requestAnimationFrame(t => { last = t; frame(t); });
+
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}
+</script>
+</body>
+</html>
