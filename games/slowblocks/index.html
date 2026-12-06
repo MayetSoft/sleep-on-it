@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#18202f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Slow blocks</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<script>document.title = sleepLang.tr("Slow blocks", "Blocs lents");</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #18202f; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
+    color: #e2e8f6; background: #252f45; border: 1px solid #56648a; border-radius: 8px;
+    min-width: 104px; height: 48px; padding: 0 14px; cursor: pointer; }
+  button:active { background: #1d2538; }
+  button:focus-visible, #home:focus-visible { outline: 2px solid #e2e8f6; outline-offset: 3px; }
+  button[disabled] { opacity: .45; cursor: default; }
+  #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px; line-height: 28px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #9aa6c4; text-decoration: none; }
+  #lvl { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 12px; line-height: 28px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #9aa6c4; }
+  #rules { position: fixed; margin: 0; text-align: center; font: 13px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #bcc5de; }
+  #rules > span, #rules > span > span { display: block; text-wrap: balance; }
+  #rules > span > span + span { margin-top: 4px; }
+  #pad, #tools { position: fixed; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  #pad .arrow { min-width: 0; width: 58px; padding: 0; font-size: 22px; letter-spacing: 0; }
+  #pad #drop { min-width: 112px; }
+  #tools button { min-width: 0; height: 44px; padding: 0 12px; font-size: 13px; color: #b3bdd8;
+    background: none; border-color: transparent; }
+  #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; }
+  @media (hover: none) { #rules .keys { display: none; } }
+  .hidden { display: none !important; }
+  .gone { visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+<div id="lvl"></div>
+<p id="rules" class="hidden"><span class="en"><span>drop the pieces in the order shown to fill the marked rows. a full row dissolves, and the rows above settle into its place.</span><span>tap the piece to turn it; slide or tap beside it to move it; the soft outline shows where it will land. drop it with the button or a swipe down.</span><span class="keys">on a keyboard: arrows to move and turn, space to drop.</span></span><span class="fr"><span>posez les pièces dans l’ordre indiqué pour compléter les lignes marquées. une ligne pleine se dissout, et les lignes du dessus descendent à sa place.</span><span>touchez la pièce pour la tourner&nbsp;; glissez ou touchez à côté pour la déplacer&nbsp;; le contour clair montre où elle tombera. lâchez-la avec le bouton ou d’un geste vers le bas.</span><span class="keys">au clavier&nbsp;: flèches pour déplacer et tourner, espace pour poser.</span></span></p>
+<div id="pad">
+  <button id="left" class="arrow">←</button>
+  <button id="turn" class="arrow">↻</button>
+  <button id="right" class="arrow">→</button>
+  <button id="drop"><span class="en">drop</span><span class="fr">poser</span></button>
+</div>
+<div id="tools"><button id="rulesBtn"><span class="en">rules</span><span class="fr">règles</span></button><button id="undo"><span class="en">undo</span><span class="fr">annuler</span></button></div>
+<div id="end" class="hidden"><button id="next"></button></div>
+<script>
+"use strict";
+// ---------- core ----------
+// seeded random
+let seed = 0;
+function rnd() { // mulberry32
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function seedFor(n) {            // a fixed scramble of a number
+  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+
+// ---------- pieces ----------
+// each piece as it first appears (rows from the top), then its turns, a quarter turn clockwise each
+const SHAPES = {
+  I: ["####"], O: ["##", "##"], T: [".#.", "###"], S: [".##", "##."], Z: ["##.", ".##"],
+  L: ["..#", "###"], J: ["#..", "###"], i: ["###"], v: ["##", "#."], d: ["##"], m: ["#"],
+};
+function turnRows(rows) {        // a quarter turn clockwise
+  const h = rows.length, w = rows[0].length, out = [];
+  for (let x = 0; x < w; x++) { let s = ""; for (let y = h - 1; y >= 0; y--) s += rows[y][x]; out.push(s); }
+  return out;
+}
+function makeTurn(rows) {
+  const h = rows.length, w = rows[0].length, cells = [], top = [], bottom = [];
+  for (let x = 0; x < w; x++) { top.push(h); bottom.push(-1); }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (rows[y][x] === "#") {
+    cells.push([x, y]); top[x] = Math.min(top[x], y); bottom[x] = Math.max(bottom[x], y);
+  }
+  return { rows, w, h, cells, top, bottom, key: rows.join("/") };
+}
+const PIECES = {};
+for (const k of Object.keys(SHAPES)) {
+  const turns = []; let r = SHAPES[k];
+  for (let q = 0; q < 4; q++) { turns.push(makeTurn(r)); r = turnRows(r); }
+  // the distinct turns, for the solver (the player still turns through all four)
+  const distinct = [];
+  turns.forEach((t, q) => { if (!distinct.some(d => turns[d].key === t.key)) distinct.push(q); });
+  PIECES[k] = { k, turns, distinct, size: turns[0].cells.length };
+}
+
+// ---------- the well ----------
+// a well is w columns by h rows, row 0 at the top. rows[y] holds one bit per column;
+// mark[y] is 1 for a marked row (a row to clear). Placing a piece always drops it straight down from the top.
+function colTops(w, h, rows) {   // the first filled row from the top in every column (h when empty)
+  const t = new Array(w).fill(h);
+  for (let y = h - 1; y >= 0; y--) { const r = rows[y]; if (r) for (let x = 0; x < w; x++) if (r >> x & 1) t[x] = y; }
+  return t;
+}
+function landing(tops, turn, x) { // the row where the top of the turned piece comes to rest; < 0 when it does not fit
+  let y = 1e9;
+  for (let c = 0; c < turn.w; c++) y = Math.min(y, tops[x + c] - 1 - turn.bottom[c]);
+  return y;
+}
+// drops a piece and dissolves the full rows; returns the new rows and marks and the rows that went, or null
+function dropPiece(w, h, rows, mark, turn, x) {
+  if (x < 0 || x + turn.w > w) return null;
+  const y = landing(colTops(w, h, rows), turn, x);
+  if (y < 0) return null;
+  const nr = rows.slice(), full = (1 << w) - 1;
+  for (const [cx, cy] of turn.cells) nr[y + cy] |= 1 << (x + cx);
+  const gone = [];
+  for (let yy = y; yy < y + turn.h; yy++) if (nr[yy] === full) gone.push(yy);
+  if (!gone.length) return { rows: nr, mark: mark.slice(), y, gone };
+  const kr = [], km = [];
+  for (let yy = 0; yy < h; yy++) if (!gone.includes(yy)) { kr.push(nr[yy]); km.push(mark[yy]); }
+  while (kr.length < h) { kr.unshift(0); km.unshift(0); }
+  return { rows: kr, mark: km, y, gone };
+}
+const popcount = v => { let c = 0; while (v) { v &= v - 1; c++; } return c; };
+function needed(w, h, rows, mark) { // empty cells left in marked rows
+  let n = 0;
+  for (let y = 0; y < h; y++) if (mark[y]) n += w - popcount(rows[y]);
+  return n;
+}
+const done = (h, mark) => { for (let y = 0; y < h; y++) if (mark[y]) return false; return true; };
+
+// counts the ways to finish (up to cap), trying every turn and column for every piece in turn.
+// A branch stops when the pieces left hold fewer cells than the marked rows still need, or when a piece
+// would roof over an empty cell of a marked row (the planned way never does either).
+function countWays(lvl, cap, budget) {
+  const { w, h, queue } = lvl, memo = new Map();
+  const left = new Array(queue.length + 1).fill(0);
+  for (let k = queue.length - 1; k >= 0; k--) left[k] = left[k + 1] + PIECES[queue[k]].size;
+  const codes = new Array(h + 1);
+  let nodes = 0, over = false;
+  const go = (rows, mark, k) => {
+    if (done(h, mark)) return 1;
+    if (k === queue.length || needed(w, h, rows, mark) > left[k]) return 0;
+    codes[0] = k;
+    for (let y = 0; y < h; y++) codes[y + 1] = rows[y] | mark[y] << 9;
+    const key = String.fromCharCode.apply(null, codes);
+    const got = memo.get(key); if (got !== undefined) return got;
+    if (++nodes > budget) { over = true; return 0; }
+    const p = PIECES[queue[k]], tops = colTops(w, h, rows);
+    let ways = 0;
+    for (const q of p.distinct) {
+      const t = p.turns[q];
+      for (let x = 0; x + t.w <= w && ways < cap; x++) {
+        const y = landing(tops, t, x);
+        if (y < 0) continue;
+        if (roofs(h, tops, mark, t, x)) continue;
+        const r = dropPiece(w, h, rows, mark, t, x);
+        ways += go(r.rows, r.mark, k + 1);
+      }
+    }
+    ways = Math.min(ways, cap);
+    memo.set(key, ways);
+    return ways;
+  };
+  const ways = go(lvl.rows.slice(), lvl.mark.slice(), 0);
+  return { ways, over, nodes };
+}
+// roofs: true when dropping the turned piece at column x would cover an empty cell of a marked row
+function roofs(h, tops, mark, t, x) {
+  const y = landing(tops, t, x);
+  for (let c = 0; c < t.w; c++) for (let yy = y + t.bottom[c] + 1; yy < tops[x + c]; yy++) if (mark[yy]) return true;
+  return false;
+}
+// plays a list of [turn, column] moves; true when the marked rows are all gone after the last one
+// (and not before), without ever roofing over an empty cell of a marked row
+function playMoves(lvl, moves) {
+  const { w, h } = lvl;
+  let rows = lvl.rows.slice(), mark = lvl.mark.slice();
+  for (let k = 0; k < lvl.queue.length; k++) {
+    if (done(h, mark)) return false;
+    const [q, x] = moves[k], t = PIECES[lvl.queue[k]].turns[q];
+    if (x < 0 || x + t.w > w || roofs(h, colTops(w, h, rows), mark, t, x)) return false;
+    const r = dropPiece(w, h, rows, mark, t, x);
+    if (!r) return false;
+    rows = r.rows; mark = r.mark;
+  }
+  return done(h, mark);
+}
+
+// ---------- levels, built backwards from a solved well ----------
+// The solved well: the marked rows full, perhaps a row or two below them with a covered hole.
+// The dents in the starting well are cut into pieces (the queue). Then the pieces are taken out of the
+// solved well last first: a piece can come out when a straight drop from the top would put it back exactly
+// where it was. What is left is the starting well, and the order gives a way to finish it.
+const TOTAL = 200;
+const hardFor = lv => lv > 3 && lv % 5 === 0;           // every fifth level a little harder
+function planFor(lv) {
+  seed = seedFor(lv) ^ 0x51ed27;
+  const hard = hardFor(lv);
+  const n = Math.min(9, (lv <= 2 ? 3 : lv <= 9 ? 4 : lv <= 24 ? 5 : lv <= 48 ? 6 : lv <= 85 ? 7 : lv <= 135 ? 8 : 9) + (hard ? 1 : 0));
+  const w = lv <= 50 ? 7 : 8;
+  const h = lv <= 20 ? 10 : lv <= 80 ? 11 : 12;
+  const empty = lv >= 8 && (lv % 9 === 4 || (lv > 60 && lv % 13 === 7));   // the whole well to clear
+  // which pieces, and how often (tetrominoes become more common)
+  const t = Math.min(1, (lv - 1) / 120);
+  const weights = { O: 3, I: 3, i: 3 - 1.5 * t, d: 2.5 - 1.5 * t, v: 1.4, m: lv > 30 ? 0.6 : 0,
+    T: lv > 4 ? 1 + 2 * t : 0, L: lv > 4 ? 1 + 2 * t : 0, J: lv > 4 ? 1 + 2 * t : 0,
+    S: lv > 14 ? 1 + 2 * t : 0, Z: lv > 14 ? 1 + 2 * t : 0 };
+  const base = empty ? 0 : lv < 10 ? 0 : lv < 40 ? ri(0, 1) : lv < 100 ? ri(0, 2) : ri(1, 3);
+  const slack = empty || lv < 20 ? 0 : rnd() < 0.55 ? 0 : ri(1, lv < 80 ? 1 : 2);
+  const trap = !empty && base > 0 && lv > 30 && rnd() < 0.35 + (hard ? 0.3 : 0);   // a hole below a dent: a drop there falls in
+  const junk = !empty && lv > 12 && rnd() < 0.5;
+  const goal = Math.max(hard ? 1 : 2, Math.round(30 * Math.pow(0.05, Math.min(1, (lv - 1) / 170)) * (hard ? 0.4 : 1)));   // ways to finish wished for
+  return { lv, n, w, h, empty, weights, base, slack, trap, junk, hard, goal };
+}
+
+function pickWeighted(list, wt) {
+  let tot = 0; for (const o of list) tot += wt(o);
+  let r = rnd() * tot;
+  for (const o of list) if ((r -= wt(o)) <= 0) return o;
+  return list[list.length - 1];
+}
+
+// cuts the cells into exactly n pieces (and up to `spare` cells above the marked rows); null when it cannot
+function cutInto(w, h, need, extra, n, weights, spare) {
+  const kinds = Object.keys(weights).filter(k => weights[k] > 0);
+  const taken = new Int8Array(w * h).fill(-1), out = [];
+  let left = 0; for (let i = 0; i < w * h; i++) if (need[i]) left++;
+  let nodes = 0;
+  const go = (piecesLeft, spareLeft) => {
+    if (++nodes > 4000) return false;
+    if (!left) return piecesLeft === 0;
+    if (piecesLeft <= 0 || left > piecesLeft * 4 || left < piecesLeft - spareLeft) return false;
+    let c = -1;
+    for (let i = w * h - 1; i >= 0; i--) if (need[i] && taken[i] < 0) { c = i; break; }   // the lowest open cell, from the bottom right
+    const cx = c % w, cy = (c / w) | 0;
+    const tries = [];
+    for (const k of kinds) {
+      const p = PIECES[k];
+      for (const q of p.distinct) {
+        const t = p.turns[q];
+        // anchor: the piece's last cell in reading order sits on c
+        const [ax, ay] = t.cells[t.cells.length - 1];
+        const x = cx - ax, y = cy - ay;
+        if (x < 0 || y < 0 || x + t.w > w || y + t.h > h) continue;
+        let ok = true, over = 0;
+        for (const [dx, dy] of t.cells) {
+          const i = (y + dy) * w + x + dx;
+          if (taken[i] >= 0) { ok = false; break; }
+          if (need[i]) continue;
+          if (extra[i]) over++; else { ok = false; break; }
+        }
+        if (ok && over <= spareLeft && over < t.cells.length) tries.push({ k, q, x, y, over, r: rnd() * weights[k] });
+      }
+    }
+    tries.sort((a, b) => b.r - a.r);
+    for (const o of tries) {
+      const t = PIECES[o.k].turns[o.q];
+      for (const [dx, dy] of t.cells) { const i = (o.y + dy) * w + o.x + dx; taken[i] = out.length; if (need[i]) left--; }
+      out.push(o);
+      if (go(piecesLeft - 1, spareLeft - o.over)) return true;
+      out.pop();
+      for (const [dx, dy] of t.cells) { const i = (o.y + dy) * w + o.x + dx; taken[i] = -1; if (need[i]) left++; }
+    }
+    return false;
+  };
+  return go(n, spare) ? out : null;
+}
+
+function lift(plan) {
+  const { n, w, h, empty } = plan;
+  const spare = plan.slack > 0 ? ri(1, plan.slack) : 0;
+  // with room to stick out, every piece is bigger than that room: the marked rows can only clear with the last piece
+  const weights = {};
+  for (const k in plan.weights) weights[k] = PIECES[k].size > spare ? plan.weights[k] : 0;
+  // average piece size, to size the dents
+  let ws = 0, wsz = 0;
+  for (const k in weights) { ws += weights[k]; wsz += weights[k] * PIECES[k].size; }
+  const cells = Math.round(n * wsz / ws + (rnd() - 0.5) * 2) - spare;
+  // the dents: depth per column under the top of the block
+  const fill = empty ? 0.38 + rnd() * 0.2 : 0.45 + rnd() * 0.25;
+  const D = Math.max(2, Math.min(h - plan.base - 3, Math.round(cells / (w * (1 - fill)))));
+  const d = new Array(w).fill(0);
+  let dug = 0, guard = 0;
+  while (dug < cells && guard++ < 500) {
+    const zero = d.filter(v => v === 0).length, low = d.filter(v => v <= 1).length;
+    const x = pickWeighted([...Array(w).keys()], x => {
+      if (d[x] >= D) return 0;
+      if (d[x] === 0 && zero <= 1) return 0;          // the top row keeps a block
+      if (d[x] === 1 && low <= 2) return 0;           // and the next row two
+      const l = x > 0 ? d[x - 1] : d[x], r = x < w - 1 ? d[x + 1] : d[x];
+      if (d[x] + 1 - Math.min(l, r) > 3) return 0.05;    // no deep narrow slots
+      return (d[x] > 0 ? 1.6 : 1) * (l > d[x] && r > d[x] ? 2 : 1) * (l === 0 && r === 0 && d[x] === 0 ? 1.4 : 1);
+    });
+    if (d[x] >= D) break;
+    d[x]++; dug++;
+  }
+  if (dug !== cells) return null;
+  const depth = Math.max(...d);
+  const yb = h - plan.base;                        // first row below the marked ones
+  const y0 = yb - depth;                           // top marked row
+  if (y0 < 3) return null;
+  const rows = new Array(h).fill(0), mark = new Array(h).fill(0), full = (1 << w) - 1;
+  const need = new Uint8Array(w * h), extra = new Uint8Array(w * h);
+  for (let y = y0; y < yb; y++) {
+    mark[y] = 1;
+    for (let x = 0; x < w; x++) { if (y - y0 < d[x]) need[y * w + x] = 1; else rows[y] |= 1 << x; }
+  }
+  // rows below: full but for one hole, usually covered
+  for (let y = yb; y < h; y++) {
+    const open = [];
+    for (let x = 0; x < w; x++) {
+      const coveredAbove = y === yb ? (rows[y - 1] >> x & 1) : true;
+      if (y === yb && plan.trap ? !coveredAbove : coveredAbove) open.push(x);
+    }
+    if (!open.length) return null;
+    rows[y] = full & ~(1 << open[ri(0, open.length - 1)]);
+  }
+  // room for pieces to stick out above the marked rows
+  if (spare) for (let y = Math.max(0, y0 - 2); y < y0; y++) for (let x = 0; x < w; x++) extra[y * w + x] = 1;
+  const parts = cutInto(w, h, need, extra, n, weights, spare);
+  if (!parts) return null;
+  // take them out of the solved well, last placed first
+  const solved = rows.slice();
+  for (const o of parts) for (const [dx, dy] of PIECES[o.k].turns[o.q].cells) solved[o.y + dy] |= 1 << (o.x + dx);
+  const order = [], left = parts.slice(), cur = solved.slice();
+  while (left.length) {
+    // a piece fits back by a straight drop when the well without it sends it right there
+    const can = [];
+    for (const o of left) {
+      const t = PIECES[o.k].turns[o.q], without = cur.slice();
+      for (const [dx, dy] of t.cells) without[o.y + dy] &= ~(1 << (o.x + dx));
+      if (landing(colTops(w, h, without), t, o.x) === o.y) can.push(o);
+    }
+    if (!can.length) return null;
+    const o = can[ri(0, can.length - 1)];
+    for (const [dx, dy] of PIECES[o.k].turns[o.q].cells) cur[o.y + dy] &= ~(1 << (o.x + dx));
+    left.splice(left.indexOf(o), 1);
+    order.push(o);
+  }
+  order.reverse();
+  // a few loose blocks on top of untouched columns, which nothing ever has to pass
+  if (plan.junk) {
+    const used = new Uint8Array(w);
+    for (const o of parts) for (const [dx] of PIECES[o.k].turns[o.q].cells) used[o.x + dx] = 1;
+    const free = [...Array(w).keys()].filter(x => !used[x]);
+    const k = Math.min(free.length, ri(1, 3));
+    for (const x of shuffle(free).slice(0, k)) {
+      const tall = ri(1, 2);
+      for (let y = y0 - tall; y < y0; y++) rows[y] |= 1 << x;
+    }
+  }
+  return {
+    w, h, rows, mark, empty, queue: order.map(o => o.k), moves: order.map(o => [o.q, o.x]),
+    marked: depth, base: plan.base, slack: spare,
+  };
+}
+
+function buildLevel(lv) {
+  const plan = planFor(lv), base = seedFor(lv);
+  let best = null, tries = 0, good = 0;
+  for (let a = 0; a < 80 && good < 8; a++) {
+    seed = (base + Math.imul(a + 1, 0x9e3779b1)) | 0;
+    const L = lift(plan); tries++;
+    if (!L || !playMoves(L, L.moves)) continue;
+    const { ways, over } = countWays(L, 400, 15000);
+    if (ways < 1 && !over) throw new Error("level " + lv + ": the solver misses the planned way");
+    good++;
+    const kinds = new Set(L.queue).size;            // a varied queue is nicer than four of a kind
+    const score = (over ? 9 : Math.abs(Math.log(ways) - Math.log(plan.goal))) + 1.2 * (1 - (kinds - 1) / Math.min(4, L.queue.length - 1));
+    if (!best || score < best.score) best = { ...L, ways, score, tries };
+  }
+  if (best) best.tries = tries;
+  return best;
+}
+// ---------- end core ----------
+
+// ---------- look ----------
+const NIGHT = "#18202f", WELL = "#111827", RIM = "#4f5d80", DOT = "rgba(160,176,214,0.11)";
+const STONE = "#58637f", STONE_HI = "rgba(255,255,255,0.10)", STONE_LO = "rgba(0,0,0,0.16)";
+const MARK = "#e6c47c";
+const KINDS = Object.keys(SHAPES);                 // a cell holds 0 (empty), 1 (a starting block) or 2 + the kind
+const COLOUR = { I: "#8ccbe8", O: "#f1d68a", T: "#c6a6e8", S: "#9fd8a4", Z: "#f2a0a8", L: "#f4b884", J: "#97acf2",
+  i: "#eab2d8", v: "#cfe08e", d: "#8fd9cf", m: "#ece3cf" };
+const colourOf = c => c === 1 ? STONE : COLOUR[KINDS[c - 2]];
+
+// ---------- dom ----------
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const endBox = document.getElementById("end");
+const nextBtn = document.getElementById("next");
+const lvlLabel = document.getElementById("lvl");
+const rulesText = document.getElementById("rules");
+const pad = document.getElementById("pad");
+const tools = document.getElementById("tools");
+const rulesBtn = document.getElementById("rulesBtn");
+const undoBtn = document.getElementById("undo");
+const leftBtn = document.getElementById("left");
+const rightBtn = document.getElementById("right");
+const turnBtn = document.getElementById("turn");
+const dropBtn = document.getElementById("drop");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const tr = (en, fr) => (window.sleepLang ? sleepLang.tr(en, fr) : en);
+leftBtn.setAttribute("aria-label", tr("move left", "à gauche"));
+rightBtn.setAttribute("aria-label", tr("move right", "à droite"));
+turnBtn.setAttribute("aria-label", tr("turn", "tourner"));
+
+// ---------- storage: progress and the drops made so far in this level ----------
+const store = {
+  get(k) { try { return localStorage.getItem("slowblocks." + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem("slowblocks." + k, v); } catch (e) {} },
+};
+const saved = {
+  get() { return parseInt(store.get("level"), 10) || 1; },
+  set(n) { store.set("level", String(n)); },
+};
+const built = new Map();         // levels already built in this visit
+function levelFor(lv) {
+  if (!built.has(lv)) built.set(lv, buildLevel(lv));
+  return built.get(lv);
+}
+
+// ---------- level state ----------
+let level = Math.min(TOTAL, Math.max(1, saved.get()));
+let L, W_, H_, grid, mark, k, px, pq, history, moves, state, anim, endAt, wonAt, hz, dirty = true;
+
+function newLevel(lv) {
+  level = lv;
+  lvlLabel.textContent = lv + " / " + TOTAL;
+  L = levelFor(lv); W_ = L.w; H_ = L.h;
+  grid = new Int8Array(W_ * H_);
+  for (let y = 0; y < H_; y++) for (let x = 0; x < W_; x++) if (L.rows[y] >> x & 1) grid[y * W_ + x] = 1;
+  mark = L.mark.slice();
+  k = 0; history = []; moves = []; anim = null; state = "play"; endAt = 0; wonAt = 0;
+  hz = 0;
+  for (const q of L.queue) for (const t of PIECES[q].turns) hz = Math.max(hz, t.h);
+  spawn();
+  try {                                                  // the drops already made, if the page was closed mid-level
+    const b = JSON.parse(store.get("board"));
+    if (b && b.lv === lv && Array.isArray(b.m)) for (const [q, x] of b.m) if (!place(q, x, false)) break;
+  } catch (e) {}
+  rulesText.classList.toggle("hidden", lv !== 1);
+  endBox.classList.add("hidden"); pad.classList.remove("gone"); tools.classList.remove("gone");
+  layout();
+  judge(false);
+  setTimeout(() => { if (lv < TOTAL) levelFor(lv + 1); }, 700);   // builds the next level while this one is played
+}
+function spawn() {
+  if (k >= L.queue.length) return;
+  pq = 0; px = Math.floor((W_ - turnNow().w) / 2);
+}
+const turnNow = () => PIECES[L.queue[k]].turns[pq];
+function bits(g) {
+  const rows = new Array(H_).fill(0);
+  for (let y = 0; y < H_; y++) for (let x = 0; x < W_; x++) if (g[y * W_ + x]) rows[y] |= 1 << x;
+  return rows;
+}
+const landsAt = (q, x) => landing(colTops(W_, H_, bits(grid)), PIECES[L.queue[k]].turns[q], x);
+function anyFit() {
+  const p = PIECES[L.queue[k]], tops = colTops(W_, H_, bits(grid));
+  for (const t of p.turns) for (let x = 0; x + t.w <= W_; x++) if (landing(tops, t, x) >= 0) return true;
+  return false;
+}
+
+// ---------- moves ----------
+// drops the current piece with turn q at column x; the full rows dissolve and the rows above come down
+function place(q, x, animate) {
+  if (k >= L.queue.length) return false;
+  const t = PIECES[L.queue[k]].turns[q];
+  if (x < 0 || x + t.w > W_) return false;
+  const y = landsAt(q, x);
+  if (y < 0) return false;
+  history.push({ grid: grid.slice(), mark: mark.slice(), k, q, x });
+  moves.push([q, x]);
+  const code = 2 + KINDS.indexOf(L.queue[k]);
+  const pre = grid, preMark = mark, mid = grid.slice();
+  for (const [cx, cy] of t.cells) mid[(y + cy) * W_ + x + cx] = code;
+  const gone = [];
+  for (let yy = y; yy < y + t.h; yy++) {
+    let full = true;
+    for (let xx = 0; xx < W_; xx++) if (!mid[yy * W_ + xx]) { full = false; break; }
+    if (full) gone.push(yy);
+  }
+  const post = new Int8Array(W_ * H_), postMark = new Array(H_).fill(0), src = new Array(H_).fill(-1);
+  let to = H_ - 1;
+  for (let yy = H_ - 1; yy >= 0; yy--) {
+    if (gone.includes(yy)) continue;
+    for (let xx = 0; xx < W_; xx++) post[to * W_ + xx] = mid[yy * W_ + xx];
+    postMark[to] = mark[yy]; src[to] = yy; to--;
+  }
+  grid = post; mark = postMark; k++;
+  if (animate && !calm.matches) {
+    const fall = y + t.h + 0.35;
+    anim = { t0: performance.now(), pre, preMark, mid, midMark: preMark, post, postMark, src, gone, code, t, x, y,
+      dDrop: 260 + fall * 55, dClear: gone.length ? 720 : 0, dSettle: gone.length ? 460 : 0 };
+  } else if (animate && gone.length) {     // reduced motion: only a short fade of the rows that go
+    anim = { t0: performance.now() - 1, pre, preMark, mid, midMark: preMark, post, postMark, src, gone, code, t, x, y,
+      dDrop: 0, dClear: 260, dSettle: 0 };
+  }
+  spawn();
+  if (animate) store.set("board", JSON.stringify({ lv: level, m: moves }));
+  dirty = true;
+  return true;
+}
+const busy = () => state !== "play" || !!anim;
+function move(dx) {
+  if (busy()) return;
+  const nx = Math.max(0, Math.min(W_ - turnNow().w, px + dx));
+  if (nx !== px) { px = nx; dirty = true; }
+}
+function moveTo(nx) {
+  if (busy()) return;
+  nx = Math.max(0, Math.min(W_ - turnNow().w, nx));
+  if (nx !== px) { px = nx; dirty = true; }
+}
+function turn(dir) {
+  if (busy()) return;
+  const a = turnNow(), q = (pq + dir + 4) % 4, b = PIECES[L.queue[k]].turns[q];
+  pq = q;
+  px = Math.max(0, Math.min(W_ - b.w, Math.round(px + (a.w - b.w) / 2)));
+  dirty = true;
+}
+function dropNow() {
+  if (busy()) return;
+  if (place(pq, px, true)) judge(true);
+}
+function undo() {
+  if (!history.length || state === "won") return;
+  anim = null;
+  const s = history.pop(); moves.pop();
+  grid = s.grid; mark = s.mark; k = s.k; pq = s.q; px = s.x;
+  state = "play"; endAt = 0;
+  endBox.classList.add("hidden"); pad.classList.remove("gone");
+  store.set("board", JSON.stringify({ lv: level, m: moves }));
+  dirty = true;
+}
+
+// ---------- done or stuck ----------
+function judge(fresh) {
+  dirty = true;
+  const after = anim ? anim.dDrop + anim.dClear + anim.dSettle : 0;
+  if (done(H_, mark)) {
+    state = "won"; wonAt = performance.now() + after;
+    saved.set(level % TOTAL + 1);                       // progress is kept the moment the level is done
+    store.set("board", "");
+    endAt = wonAt + (calm.matches ? 300 : 1300);
+  } else if (k >= L.queue.length || !anyFit()) {
+    state = "lost";
+    endAt = performance.now() + after + (fresh ? 500 : 0);
+  }
+}
+function showEnd() {
+  endAt = 0;
+  nextBtn.textContent = state === "won" ? tr("next", "suivant") : tr("again", "recommencer");
+  pad.classList.add("gone");
+  if (state === "won") tools.classList.add("gone");
+  endBox.classList.remove("hidden");
+  nextBtn.focus({ preventScroll: true });
+}
+
+// ---------- layout ----------
+let W, H, dpr, cs, gx, gy, qy, queueH;
+function layout() {
+  W = innerWidth; H = innerHeight; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+  if (!L) return;
+  const top = 44, rw = Math.min(W - 28, 430);
+  rulesText.style.width = rw + "px"; rulesText.style.left = Math.round((W - rw) / 2) + "px";
+  const rulesH = rulesText.classList.contains("hidden") ? 0 : rulesText.offsetHeight + 10;
+  queueH = 46;
+  const padH = 50, toolsH = 44, bottomH = 14 + rulesH + padH + 6 + toolsH + 8;
+  cs = Math.floor(Math.min((W - 40) / W_, (H - top - queueH - bottomH) / (H_ + hz + 0.6), 46));
+  cs = Math.max(cs, 12);
+  const blockH = queueH + (hz + 0.6) * cs + H_ * cs + bottomH;
+  qy = Math.round(top + Math.max(0, (H - top - blockH) * 0.35));
+  gx = Math.round((W - W_ * cs) / 2);
+  gy = Math.round(qy + queueH + (hz + 0.6) * cs);
+  const below = gy + H_ * cs + 14;
+  rulesText.style.top = below + "px";
+  const pw = Math.min(W - 24, Math.max(W_ * cs + 16, 310));
+  pad.style.left = tools.style.left = Math.round((W - pw) / 2) + "px";
+  pad.style.width = tools.style.width = pw + "px";
+  pad.style.top = (below + rulesH) + "px";
+  tools.style.top = (below + rulesH + padH + 6) + "px";
+  endBox.style.top = (below + rulesH) + "px";
+  dirty = true;
+}
+
+// ---------- drawing ----------
+const ease = p => p <= 0 ? 0 : p >= 1 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * p);
+function rrect(x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+}
+function block(x, y, s, code, alpha) {      // one square block, its top-left corner at (x, y)
+  if (alpha <= 0) return;
+  const inset = Math.max(1, s * 0.05), r = s * 0.2;
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = colourOf(code);
+  rrect(x + inset, y + inset, s - 2 * inset, s - 2 * inset, r); ctx.fill();
+  ctx.fillStyle = code === 1 ? STONE_HI : "rgba(255,255,255,0.22)";
+  rrect(x + inset * 2.2, y + inset * 2, s - inset * 4.4, s * 0.16, r * 0.5); ctx.fill();
+  ctx.fillStyle = code === 1 ? STONE_LO : "rgba(20,26,40,0.13)";
+  rrect(x + inset * 2.2, y + s * 0.72, s - inset * 4.4, s * 0.16, r * 0.5); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+function ghost(t, x, y) {        // the soft outline where the piece will land
+  const c = COLOUR[L.queue[k]], s = cs, inset = Math.max(2, s * 0.1);
+  ctx.lineWidth = Math.max(1.5, s * 0.05);
+  for (const [cx, cy] of t.cells) {
+    const X = gx + (x + cx) * s, Y = gy + (y + cy) * s;
+    ctx.globalAlpha = 0.17; ctx.fillStyle = c; rrect(X + inset, Y + inset, s - 2 * inset, s - 2 * inset, s * 0.16); ctx.fill();
+    ctx.globalAlpha = 0.7; ctx.strokeStyle = c; ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function markers(y, alpha) {     // small tabs beside a marked row
+  if (alpha <= 0) return;
+  const cy = gy + y * cs + cs / 2, a = Math.max(4, cs * 0.17);
+  ctx.globalAlpha = alpha * 0.07; ctx.fillStyle = MARK; ctx.fillRect(gx, gy + y * cs, W_ * cs, cs);
+  ctx.globalAlpha = alpha * 0.95; ctx.fillStyle = MARK;
+  ctx.beginPath(); ctx.moveTo(gx - 6 - a * 1.3, cy - a); ctx.lineTo(gx - 6, cy); ctx.lineTo(gx - 6 - a * 1.3, cy + a); ctx.fill();
+  const rx = gx + W_ * cs;
+  ctx.beginPath(); ctx.moveTo(rx + 6 + a * 1.3, cy - a); ctx.lineTo(rx + 6, cy); ctx.lineTo(rx + 6 + a * 1.3, cy + a); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+function drawQueue() {
+  const left = L.queue.length - k;
+  if (left <= 0) return;
+  let m = Math.min(11, Math.max(5, Math.floor(cs * 0.3)));
+  const widthOf = q => (PIECES[q].turns[0].w + 1.4) * m;
+  let tot = 0;
+  for (let i = k; i < L.queue.length; i++) tot += widthOf(L.queue[i]);
+  if (tot > W - 24) { m = Math.max(4, Math.floor(m * (W - 24) / tot)); tot = 0; for (let i = k; i < L.queue.length; i++) tot += widthOf(L.queue[i]); }
+  let x = Math.round((W - tot) / 2);
+  const cy = qy + queueH / 2;
+  for (let i = k; i < L.queue.length; i++) {
+    const t = PIECES[L.queue[i]].turns[0], sw = widthOf(L.queue[i]);
+    const ox = x + (sw - t.w * m) / 2, oy = cy - t.h * m / 2;
+    if (i === k && state === "play") {             // the piece now above the well
+      ctx.strokeStyle = "rgba(200,212,240,0.42)"; ctx.lineWidth = 1.5;
+      rrect(x + m * 0.2, cy - m * 1.75, sw - m * 0.4, m * 3.5, m * 0.6); ctx.stroke();
+    }
+    for (const [cx, cy2] of t.cells) block(ox + cx * m, oy + cy2 * m, m, 2 + KINDS.indexOf(L.queue[i]), i === k ? 1 : 0.85);
+    x += sw;
+  }
+}
+function draw(now) {
+  dirty = false;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = NIGHT; ctx.fillRect(0, 0, W, H);
+  // which picture of the well: before the drop, while rows dissolve, while the rows above settle, or at rest
+  let g = grid, mk = mark, phase = "rest", p = 1;
+  if (anim) {
+    const e = now - anim.t0;
+    if (e < anim.dDrop) { phase = "drop"; p = e / anim.dDrop; g = anim.pre; mk = anim.preMark; }
+    else if (e < anim.dDrop + anim.dClear) { phase = "clear"; p = (e - anim.dDrop) / anim.dClear; g = anim.mid; mk = anim.midMark; }
+    else if (e < anim.dDrop + anim.dClear + anim.dSettle) { phase = "settle"; p = (e - anim.dDrop - anim.dClear) / anim.dSettle; g = anim.post; mk = anim.postMark; }
+    else { anim = null; }
+  }
+  // the well
+  const ww = W_ * cs, wh = H_ * cs;
+  ctx.fillStyle = WELL; ctx.fillRect(gx, gy, ww, wh);
+  ctx.fillStyle = DOT;
+  for (let y = 0; y < H_; y++) for (let x = 0; x < W_; x++) ctx.fillRect(gx + x * cs + cs / 2 - 1, gy + y * cs + cs / 2 - 1, 2, 2);
+  const warm = state === "won" ? Math.min(1, Math.max(0, (now - wonAt) / 1600)) : 0;
+  ctx.strokeStyle = RIM; ctx.lineWidth = 2; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(gx - 1, gy - cs * 0.3); ctx.lineTo(gx - 1, gy + wh + 1); ctx.lineTo(gx + ww + 1, gy + wh + 1); ctx.lineTo(gx + ww + 1, gy - cs * 0.3); ctx.stroke();
+  if (warm > 0) { ctx.globalAlpha = warm * 0.55; ctx.strokeStyle = MARK; ctx.stroke(); ctx.globalAlpha = 1; }
+  // rows: marked tabs and blocks; a row's picture may be shifted (settling) or fading (dissolving)
+  for (let y = 0; y < H_; y++) {
+    let ry = y, alpha = 1, shrink = 0;
+    if (phase === "clear" && anim.gone.includes(y)) { const f = ease(p); alpha = 1 - f; shrink = f * 0.3; }
+    if (phase === "settle" && anim.src[y] >= 0) ry = anim.src[y] + (y - anim.src[y]) * ease(p);
+    if (mk[y]) markers(ry, alpha);
+    for (let x = 0; x < W_; x++) {
+      const c = g[y * W_ + x]; if (!c) continue;
+      const s = cs * (1 - shrink), o = (cs - s) / 2;
+      block(gx + x * cs + o, gy + ry * cs + o, s, c, alpha);
+    }
+  }
+  // the piece falling
+  if (phase === "drop") {
+    const fromY = -anim.t.h - 0.35, y = fromY + (anim.y - fromY) * ease(p);
+    ctx.save(); ctx.beginPath(); ctx.rect(gx - 2, qy + queueH, ww + 4, gy + wh - qy - queueH); ctx.clip();
+    for (const [cx, cy] of anim.t.cells) block(gx + (anim.x + cx) * cs, gy + (y + cy) * cs, cs, anim.code, 1);
+    ctx.restore();
+  }
+  // the piece waiting above the well, and where it would land
+  if (state === "play" && !anim && k < L.queue.length) {
+    const t = turnNow(), land = landsAt(pq, px), code = 2 + KINDS.indexOf(L.queue[k]);
+    if (land >= 0) ghost(t, px, land);
+    for (const [cx, cy] of t.cells) block(gx + (px + cx) * cs, gy + (cy - t.h - 0.35) * cs, cs, code, land >= 0 ? 1 : 0.45);
+    dropBtn.disabled = land < 0;
+  }
+  drawQueue();
+}
+
+// ---------- input: slide to move, tap the piece to turn it, tap beside it to move it there, swipe down to drop ----------
+let press = null;
+cv.addEventListener("pointerdown", e => {
+  if (busy() || press) return;
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  press = { id: e.pointerId, x0: e.clientX, y0: e.clientY, px0: px, how: null };
+});
+cv.addEventListener("pointermove", e => {
+  if (!press || e.pointerId !== press.id || busy()) return;
+  const dx = e.clientX - press.x0, dy = e.clientY - press.y0;
+  if (!press.how) {
+    if (Math.abs(dx) > cs * 0.45 && Math.abs(dx) > Math.abs(dy)) press.how = "slide";
+    else if (dy > cs * 0.6 && dy > Math.abs(dx) * 1.5) press.how = "down";
+  }
+  if (press.how === "slide") moveTo(press.px0 + Math.round(dx / cs));
+});
+function release(e) {
+  if (!press || e.pointerId !== press.id) return;
+  const p = press; press = null;
+  if (busy() || e.type === "pointercancel") return;
+  const dx = e.clientX - p.x0, dy = e.clientY - p.y0;
+  if (p.how === "down" && dy > cs * 1.6) { dropNow(); return; }
+  if (p.how || Math.hypot(dx, dy) > 14) return;
+  // a tap
+  const t = turnNow(), hx = gx + px * cs, hy = gy - (t.h + 0.35) * cs, m = cs * 0.45;
+  if (e.clientX >= hx - m && e.clientX <= hx + t.w * cs + m && e.clientY >= hy - m && e.clientY <= hy + t.h * cs + m) { turn(1); return; }
+  if (e.clientX >= gx - cs && e.clientX <= gx + (W_ + 1) * cs && e.clientY >= qy + queueH && e.clientY <= gy + H_ * cs) {
+    const col = Math.floor((e.clientX - gx) / cs);
+    moveTo(col - Math.floor((t.w - 1) / 2));
+  }
+}
+cv.addEventListener("pointerup", release);
+cv.addEventListener("pointercancel", release);
+leftBtn.addEventListener("click", () => move(-1));
+rightBtn.addEventListener("click", () => move(1));
+turnBtn.addEventListener("click", () => turn(1));
+dropBtn.addEventListener("click", dropNow);
+undoBtn.addEventListener("click", undo);
+rulesBtn.addEventListener("click", () => { rulesText.classList.toggle("hidden"); layout(); });
+nextBtn.addEventListener("click", () => {
+  if (state === "won") newLevel(level % TOTAL + 1);
+  else { store.set("board", ""); newLevel(level); }
+});
+addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const onButton = e.target && e.target.tagName === "BUTTON";
+  switch (e.key) {
+    case "ArrowLeft": move(-1); break;
+    case "ArrowRight": move(1); break;
+    case "ArrowUp": case "x": case "X": turn(1); break;
+    case "z": case "Z": turn(-1); break;
+    case "ArrowDown": dropNow(); break;
+    case " ": if (onButton) return; dropNow(); break;
+    case "Backspace": undo(); break;
+    default: return;
+  }
+  e.preventDefault();
+});
+
+// ---------- loop: about 30 frames a second, and only while something changes ----------
+let last = 0;
+function frame(t) {
+  if (t - last >= 30) {
+    last = t;
+    const moving = !!anim || (state === "won" && t - wonAt < 1700);
+    if (dirty || moving) draw(t);
+    if (endAt && !anim && t >= endAt && state !== "play") showEnd();
+  }
+  requestAnimationFrame(frame);
+}
+addEventListener("resize", layout);
+calm.addEventListener && calm.addEventListener("change", () => { dirty = true; });
+
+newLevel(level);
+requestAnimationFrame(t => { last = t; frame(t); });
+
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}
+</script>
+</body>
+</html>

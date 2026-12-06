@@ -1,0 +1,11 @@
+{
+  "order": 18,
+  "title": {
+    "en": "Slow blocks",
+    "fr": "Blocs lents"
+  },
+  "text": {
+    "en": "Drop a short, fully visible queue of pieces into a quiet well to fill its marked rows. Each piece waits above the well until you let it fall. Two hundred wells, with no clock.",
+    "fr": "Lâchez une courte file de pièces, toute visible, dans un puits tranquille pour compléter ses lignes marquées. Chaque pièce attend au-dessus du puits jusqu’à ce que vous la lâchiez. Deux cents puits, sans chronomètre."
+  }
+}
