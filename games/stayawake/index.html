@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b1424">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Stay awake</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<script>document.title = sleepLang.tr("Stay awake", "Rester éveillé");</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #1b1424; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
+    color: #f4e9d2; background: #2e2236; border: 1px solid #8c6c4c; border-radius: 6px;
+    min-width: 104px; height: 46px; padding: 0 14px; cursor: pointer; }
+  button:active { background: #241a2b; }
+  button:focus-visible, #home:focus-visible { outline: 2px solid #f4e9d2; outline-offset: 3px; }
+  #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #cdb592; text-decoration: none;
+    padding: 6px 4px; margin: -6px -4px; }
+  #lvl { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 12px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #cdb592; }
+  #rules { position: fixed; margin: 0; text-align: center; font: 13px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #e6d6b8; }
+  #rules > span, #rules > span > span { display: block; text-wrap: balance; }
+  #tools { position: fixed; display: flex; justify-content: space-between; align-items: center; }
+  #tools button { font-size: 13px; }
+  #rulesBtn { min-width: 0; background: none; border-color: transparent; padding: 0 4px; color: #cdb592; }
+  #light { color: #ffe3b0; border-color: #d08a3c; }
+  #speed { min-width: 56px; padding: 0 14px; }
+  #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; }
+  .hidden { display: none !important; }
+  .gone { visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+<div id="lvl"></div>
+<p id="rules" class="hidden"><span class="en"><span>keep the candle alight until it burns down.</span><span>draughts come in at the windows and doors, in the order shown at the top, along the drawn lines.</span><span>they bounce off walls and furniture, and stop at a screen, a book or a cushion.</span><span>drag the objects onto the floor (never next to the flame), tap a screen to turn it, then light the candle. once it is lit, objects move slowly.</span></span><span class="fr"><span>gardez la bougie allumée jusqu’à ce qu’elle se consume.</span><span>les courants d’air entrent par les fenêtres et les portes, dans l’ordre indiqué en haut, en suivant les lignes.</span><span>ils rebondissent sur les murs et les meubles, et s’arrêtent sur un paravent, un livre ou un coussin.</span><span>glissez les objets sur le sol (jamais à côté de la flamme), touchez un paravent pour le tourner, puis allumez la bougie. ensuite, les objets ne bougent que lentement.</span></span></p>
+<div id="tools"><button id="rulesBtn"><span class="en">rules</span><span class="fr">règles</span></button><button id="light"><span class="en">light</span><span class="fr">allumer</span></button><button id="speed" class="hidden">1×</button></div>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button><button id="again"><span class="en">again</span><span class="fr">recommencer</span></button></div>
+<script>
+"use strict";
+// ---------- core: rooms, draughts and the solver (no drawing here) ----------
+const TOTAL = 200;
+const SPEED = 1.5;              // a draught travels 1.5 cells a second at 1×
+const SLIDE = 0.7;              // once the candle is lit, an object slides 0.7 cells a second
+const TURN = 1.6;               // and turning a screen takes 1.6 seconds
+
+let seed = 0;
+function rnd() { // mulberry32
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function seedFor(n) {            // a fixed scramble of the level number
+  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+const pop = m => { let k = 0; for (; m; m &= m - 1) k++; return k; };
+const hardFor = lv => lv > 4 && lv % 5 === 0;   // every fifth level a harder room
+
+function paramsFor(lv) {
+  const t = (lv - 1) / (TOTAL - 1), hard = hardFor(lv);
+  const [W, H] = lv <= 8 ? [6, 7] : lv <= 30 ? [7, 8] : lv <= 90 ? [7, 9] : lv <= 150 ? [8, 9] : [8, 10];
+  return {
+    W, H, hard,
+    m: Math.min(11, (lv <= 2 ? 2 : lv <= 6 ? 3 : 4) + Math.floor(t * 6) + (hard ? 2 : 0)),        // draughts
+    openings: Math.min(8, (lv <= 2 ? 2 : 2 + Math.floor(t * 4)) + (hard ? 1 : 0)),              // windows and doors, at least
+    furniture: lv <= 3 ? 0 : lv <= 15 ? 1 : 1 + Math.floor(t * 3.2),
+    maxLen: 10 + Math.floor(t * 12) + (hard ? 4 : 0),                                            // longest path, in cells
+    slack: lv <= 12 && !hard ? 1 : 0,                                                            // a spare object early on
+    ratio: 1 + t * 1.1 + (hard ? 0.4 : 0),                                                       // wished draughts per object
+    screens: lv < 6 ? 0 : 1 + (lv > 70 ? 1 : 0),                                                 // screens the solver may use
+  };
+}
+
+// openings: side 0 top, 1 right, 2 bottom, 3 left; i counts along the side
+const INWARD = [[0, 1], [-1, 0], [0, -1], [1, 0]];
+const entryOf = (W, H, op) => op.side === 0 ? [op.i, 0] : op.side === 1 ? [W - 1, op.i] : op.side === 2 ? [op.i, H - 1] : [0, op.i];
+
+// a draught from cell (x, y) heading (dx, dy): straight on, bouncing off walls and furniture like a ball.
+// It may slip past one blocked side of a corner. A draught that would turn right back on itself (head-on into a wall,
+// or into a corner) is left out of the game, so every drawn path reads plainly.
+// Returns the cells it crosses up to the candle, or null if it does not reach the candle cleanly within maxLen steps.
+function trace(R, x, y, dx, dy, maxLen) {
+  const { W, H, solid, cx, cy } = R;
+  const blk = (a, b) => a < 0 || b < 0 || a >= W || b >= H || solid[b * W + a] > 0;
+  if (blk(x, y)) return null;
+  const cells = [y * W + x];
+  for (let s = 0; s < maxLen; s++) {
+    if (x === cx && y === cy) return cells;
+    let moved = false;
+    for (let k = 0; k < 4 && !moved; k++) {
+      if (dx && dy) {
+        const bx = blk(x + dx, y), by = blk(x, y + dy), bd = blk(x + dx, y + dy);
+        if (!bd && !(bx && by)) { x += dx; y += dy; moved = true; }
+        else if (bx && !by) dx = -dx;
+        else if (by && !bx) dy = -dy;
+        else return null;
+      } else if (!blk(x + dx, y + dy)) { x += dx; y += dy; moved = true; }
+      else return null;
+    }
+    if (!moved) return null;
+    cells.push(y * W + x);
+  }
+  return x === cx && y === cy ? cells : null;
+}
+
+// furniture: [name, width, height, stands against a wall, smallest room width]
+const FURN = [["bed", 2, 3, true, 7], ["table", 2, 2, false, 7], ["wardrobe", 2, 1, true, 6], ["desk", 2, 1, true, 6],
+  ["chest", 1, 1, true, 6], ["chair", 1, 1, false, 6], ["plant", 1, 1, true, 6]];
+
+function buildRoom(lv, P, attempt) {
+  seed = (seedFor(lv) + Math.imul(attempt + 1, 0x9e3779b1)) | 0;
+  const { W, H } = P, N = W * H;
+  const cx = ri(1, W - 2), cy = ri(1, H - 2);
+  const zone = (x, y) => Math.abs(x - cx) <= 1 && Math.abs(y - cy) <= 1;
+  const solid = new Uint8Array(N), pieces = [];
+  let area = 0;
+  for (let f = 0, tries = 0; f < P.furniture && tries < 60; tries++) {
+    const kind = FURN[ri(0, FURN.length - 1)];
+    if (W < kind[4]) continue;
+    const turn = rnd() < 0.5, w = turn ? kind[2] : kind[1], h = turn ? kind[1] : kind[2];
+    const x = ri(0, W - w), y = ri(0, H - h);
+    if (kind[3] && !(x === 0 || y === 0 || x + w === W || y + h === H)) continue;
+    if (area + w * h > N * 0.2) continue;
+    let fits = true;
+    for (let yy = y - 1; yy <= y + h && fits; yy++) for (let xx = x - 1; xx <= x + w && fits; xx++) {
+      const inside = xx >= x && xx < x + w && yy >= y && yy < y + h;
+      if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+      if (solid[yy * W + xx]) fits = false;                // a gap of one cell between pieces
+      if (inside && zone(xx, yy)) fits = false;
+    }
+    if (!fits) continue;
+    pieces.push({ name: kind[0], x, y, w, h });
+    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) solid[yy * W + xx] = pieces.length;
+    area += w * h; f++;
+  }
+  const ok = new Uint8Array(N);                            // where an object may stand
+  for (let c = 0; c < N; c++) ok[c] = !solid[c] && !zone(c % W, (c / W) | 0) ? 1 : 0;
+  const R = { lv, W, H, cx, cy, solid, pieces, ok, openings: [], dr: [] };
+  // windows and doors: every place in the walls that could let a draught reach the candle, then a few of them
+  const cand = [];
+  for (let side = 0; side < 4; side++) for (let i = 1, len = side % 2 ? H : W; i < len - 1; i++) {
+    const op = { side, i, door: side !== 0 && rnd() < 0.3 };
+    const [ex, ey] = entryOf(W, H, op), [ix, iy] = INWARD[side], rays = [], keys = new Set();
+    if (solid[ey * W + ex] || zone(ex, ey)) continue;
+    for (const s of [-1, 0, 1]) {
+      const dx = ix || s, dy = iy || s;
+      const cells = trace(R, ex, ey, dx, dy, P.maxLen);
+      if (!cells || cells.length < 4 || !cells.some(c => ok[c])) continue;
+      const key = cells.join(",");
+      if (keys.has(key)) continue;
+      keys.add(key); rays.push({ op, dx, dy, cells });
+    }
+    if (rays.length) cand.push({ op, rays: shuffle(rays) });
+  }
+  shuffle(cand);
+  const ops = [];
+  let total = 0;
+  for (const c of cand) {
+    if (ops.length >= P.openings && total >= P.m) break;
+    if (ops.length >= 8 || ops.some(o => o.op.side === c.op.side && Math.abs(o.op.i - c.op.i) < 2)) continue;
+    ops.push(c); total += c.rays.length;
+  }
+  if (total < P.m) return null;
+  const chosen = [];
+  for (let round = 0; chosen.length < P.m && round < 3; round++)
+    for (const g of ops) { if (chosen.length < P.m && g.rays[round]) chosen.push(g.rays[round]); }
+  if (chosen.length < P.m) return null;
+  R.openings = ops.map(g => g.op).filter(op => chosen.some(d => d.op === op));
+  R.dr = chosen;
+  return R;
+}
+
+// ---------- solver: the fewest objects that stop every draught ----------
+// an option is a cell for a book or a cushion, or two cells side by side for a screen,
+// with the set of draughts it stops; options that stop a subset of another's draughts are dropped
+function optionsFor(R) {
+  const { W, H, ok, dr } = R, N = W * H, mask = new Int32Array(N);
+  dr.forEach((d, i) => { for (const c of d.cells) if (ok[c]) mask[c] |= 1 << i; });
+  const S = [], P = [];
+  for (let c = 0; c < N; c++) {
+    if (!ok[c]) continue;
+    if (mask[c]) S.push({ cells: [c], m: mask[c] });
+    if (c % W < W - 1 && ok[c + 1] && (mask[c] | mask[c + 1])) P.push({ cells: [c, c + 1], o: 0, m: mask[c] | mask[c + 1] });
+    if (c + W < N && ok[c + W] && (mask[c] | mask[c + W])) P.push({ cells: [c, c + W], o: 1, m: mask[c] | mask[c + W] });
+  }
+  const prune = list => {
+    list.sort((a, b) => pop(b.m) - pop(a.m));
+    const keep = [];
+    for (const o of list) if (!keep.some(k => (o.m & k.m) === o.m)) keep.push(o);
+    return keep;
+  };
+  return { S: prune(S), P: prune(P) };
+}
+
+// looks for a way to stop every draught with ns single objects and np screens; counts the ways (up to cap)
+function search(full, S, P, ns, np, cap) {
+  const fail = new Set(), chosen = [];
+  let found = null, count = 0, nodes = 0;
+  const rec = (cov, s, p) => {
+    if (cov === full) {
+      count++;
+      if (!found) {
+        const used = new Set(); let clean = true;
+        for (const o of chosen) for (const c of o.cells) { if (used.has(c)) clean = false; used.add(c); }
+        if (clean) found = chosen.slice();
+      }
+      return true;
+    }
+    if ((s === 0 && p === 0) || ++nodes > 200000) return false;
+    const key = (cov * 8 + s) * 8 + p;
+    if (fail.has(key)) return false;
+    const left = full & ~cov, bit = left & -left;
+    let any = false;
+    for (const [list, a, b] of [[S, s, 0], [P, 0, p]]) {
+      if (!(a || b)) continue;
+      for (const o of list) {
+        if (!(o.m & bit)) continue;
+        chosen.push(o);
+        if (rec(cov | o.m, s - (a ? 1 : 0), p - (b ? 1 : 0))) any = true;
+        chosen.pop();
+        if (found && count >= cap) return true;
+      }
+    }
+    if (!any) fail.add(key);
+    return any;
+  };
+  rec(0, ns, np);
+  return { found, count };
+}
+
+function fewest(R, maxScreens) {
+  const { S, P } = optionsFor(R), full = (1 << R.dr.length) - 1;
+  for (let T = 1; T <= 6; T++)
+    for (let sc = Math.min(maxScreens, T); sc >= 0; sc--) {
+      const r = search(full, S, P, T - sc, sc, 120);
+      if (r.found) return { T, sol: r.found, count: r.count };
+    }
+  return null;
+}
+
+// true when the objects (list of { cells }) stand on allowed, distinct cells and stop every draught
+function stopsAll(R, objs) {
+  const here = new Uint8Array(R.W * R.H);
+  for (const o of objs) for (const c of o.cells) { if (!R.ok[c] || here[c]) return false; here[c] = 1; }
+  return R.dr.every(d => d.cells.some(c => here[c]));
+}
+
+function generate(lv) {
+  const P = paramsFor(lv), good = [];
+  for (let a = 0; a < 80 && good.length < (P.hard ? 6 : 4); a++) {
+    const R = buildRoom(lv, P, a);
+    if (!R) continue;
+    const f = fewest(R, P.screens);
+    if (!f) continue;
+    const k = f.T + P.slack;
+    if (k < 2 || k > 6 || (lv > 3 && f.T < 2)) continue;
+    if (!stopsAll(R, f.sol)) continue;
+    R.sol = f.sol; R.T = f.T; R.count = f.count; R.attempt = a;
+    R.score = P.hard ? -R.dr.length / f.T + f.count / 200 : Math.abs(R.dr.length / f.T - P.ratio) + f.count / 2000;
+    good.push(R);
+  }
+  good.sort((a, b) => a.score - b.score || a.attempt - b.attempt);
+  const R = good[0];
+  if (!R) return null;
+  // the objects: the screens the answer uses, then books and cushions in turn (plus a spare early on)
+  const screens = R.sol.filter(o => o.cells.length === 2).length, singles = R.T - screens + P.slack;
+  R.kinds = [];
+  for (let i = 0; i < screens; i++) R.kinds.push("screen");
+  for (let i = 0; i < singles; i++) R.kinds.push(i % 2 ? "cushion" : "book");
+  timeDraughts(R);
+  return R;
+}
+
+// when each draught comes: spread over the night, every draught arriving after its own journey, 3 s apart at least
+function timeDraughts(R) {
+  seed = (seedFor(R.lv) ^ 0x51ed270b) | 0;
+  const m = R.dr.length, D0 = Math.min(84, Math.max(30, 24 + m * 6));
+  const order = shuffle([...Array(m).keys()]);
+  order.forEach((i, j) => {
+    const d = R.dr[i], travel = (d.cells.length - 1) / SPEED;
+    d.arrive = Math.max(7 + (D0 - 13) * (m > 1 ? j / (m - 1) : 0) + (rnd() - 0.5) * 1.6, travel + 2);
+  });
+  R.dr.sort((a, b) => a.arrive - b.arrive);
+  for (let j = 1; j < m; j++) R.dr[j].arrive = Math.max(R.dr[j].arrive, R.dr[j - 1].arrive + 3);
+  R.dr.forEach(d => { d.arrive = Math.round(d.arrive * 10) / 10; d.spawn = d.arrive - (d.cells.length - 1) / SPEED; });
+  R.D = Math.round(Math.max(D0, R.dr[m - 1].arrive + 5));
+}
+// ---------- end core ----------
+
+// ---------- look ----------
+const COL = {
+  bg: "#1b1424", wall: "#2f2540", wallEdge: "#4a3c5c", floor: "#5b3f2c", plank: "#4c3424",
+  ivory: "#f4e9d2", muted: "#cdb592", amber: "#f0a64a", deep: "#3a2a1e",
+  draught: "#dfe0ff", glass: "#a9b6ea", glassDark: "#6f7cbc", door: "#8c5a34", doorDark: "#5e3a20",
+  wood: "#87593a", woodLight: "#a06c46", woodDark: "#5c3b25", blanket: "#4d5490", blanketLight: "#646cab",
+  tints: ["#e4e2ff", "#b8e2ff", "#c4efcf", "#ffc9dc", "#d3c2ff", "#aeeeea", "#ffd5b4", "#def7b0", "#f0c6ff", "#bcd0ff", "#f6f0b8"],
+  wax: "#f6ecd6", waxShade: "#d8c7a3", tline: "#3d3050",
+};
+
+// ---------- dom ----------
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const lvlLabel = document.getElementById("lvl");
+const rulesText = document.getElementById("rules");
+const tools = document.getElementById("tools");
+const rulesBtn = document.getElementById("rulesBtn");
+const lightBtn = document.getElementById("light");
+const speedBtn = document.getElementById("speed");
+const endBox = document.getElementById("end");
+const nextBtn = document.getElementById("next");
+const againBtn = document.getElementById("again");
+const calmQ = matchMedia("(prefers-reduced-motion: reduce)");
+const SPEEDS = [1, 2, 3, 5];
+let speedIdx = 0;
+
+// ---------- storage ----------
+const store = {
+  get(k) { try { return localStorage.getItem("stayawake." + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem("stayawake." + k, v); } catch (e) {} },
+};
+const saved = {
+  get() { return parseInt(store.get("level"), 10) || 1; },
+  set(n) { store.set("level", String(n)); },
+};
+
+// ---------- level state ----------
+let level = Math.min(TOTAL, Math.max(1, saved.get()));
+let room, objs, state = "plan", gt = 0, lit = null, endAt = 0, dstate = [], dirty = true, blockedIdx = [];
+// objs: { kind, placed, x, y, o, busy, dur, fx, fy } — busy > 0 while it slides or turns (it stops nothing meanwhile)
+const dims = ob => ob.kind === "screen" ? (ob.o ? [1, 2] : [2, 1]) : [1, 1];
+function cellsAt(ob, x, y, o) {
+  const [w, h] = ob.kind === "screen" ? (o ? [1, 2] : [2, 1]) : [1, 1], out = [];
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    if (x + i < 0 || y + j < 0 || x + i >= room.W || y + j >= room.H) return null;
+    out.push((y + j) * room.W + x + i);
+  }
+  return out;
+}
+function canPut(ob, x, y, o) {
+  const cs = cellsAt(ob, x, y, o);
+  if (!cs || cs.some(c => !room.ok[c])) return false;
+  for (const other of objs) {
+    if (other === ob || !other.placed) continue;
+    const oc = cellsAt(other, other.x, other.y, other.o);
+    if (oc.some(c => cs.includes(c))) return false;
+  }
+  return true;
+}
+function blockers() {                // cells where a settled object stands
+  const here = new Uint8Array(room.W * room.H);
+  for (const ob of objs) if (ob.placed && ob.busy <= 0) for (const c of cellsAt(ob, ob.x, ob.y, ob.o)) here[c] = 1;
+  return here;
+}
+function refreshBlocked() {
+  const here = blockers();
+  blockedIdx = room.dr.map(d => d.cells.findIndex(c => here[c]));
+  dirty = true;
+}
+
+function newLevel(lv) {
+  level = lv;
+  lvlLabel.textContent = lv + " / " + TOTAL;
+  room = generate(lv);
+  objs = room.kinds.map(kind => ({ kind, placed: false, x: 0, y: 0, o: 0, busy: 0, dur: 0, fx: 0, fy: 0 }));
+  try {                               // the arrangement in progress, if the player left mid-level
+    const b = JSON.parse(store.get("board"));
+    if (b && b.lv === lv && Array.isArray(b.o) && b.o.length === objs.length)
+      b.o.forEach((s, i) => { if (s && canPut(objs[i], s[0], s[1], s[2])) Object.assign(objs[i], { placed: true, x: s[0], y: s[1], o: s[2] }); });
+  } catch (e) {}
+  toPlan();
+  rulesText.classList.toggle("hidden", lv !== 1);
+  rulesBtn.classList.toggle("gone", lv === 1);
+  layout();
+}
+function saveBoard() {
+  store.set("board", JSON.stringify({ lv: level, o: objs.map(ob => ob.placed ? [ob.x, ob.y, ob.o] : null) }));
+}
+function toPlan() {
+  state = "plan"; gt = 0;
+  for (const ob of objs) ob.busy = 0;
+  endBox.classList.add("hidden"); tools.classList.remove("gone");
+  lightBtn.classList.remove("hidden"); speedBtn.classList.add("hidden");
+  refreshBlocked();
+}
+function light() {
+  if (state !== "plan") return;
+  lit = objs.map(ob => ({ placed: ob.placed, x: ob.x, y: ob.y, o: ob.o }));
+  state = "play"; gt = 0;
+  dstate = room.dr.map(() => ({ k: -1, done: 0, at: 0, p: -1 }));   // done: 1 stopped, 2 reached the flame
+  lightBtn.classList.add("hidden"); speedBtn.classList.remove("hidden");
+  rulesText.classList.add("hidden"); layout();
+  refreshBlocked();
+}
+function again() {
+  lit.forEach((s, i) => Object.assign(objs[i], s));
+  toPlan(); layout();
+  againBtn.focus({ preventScroll: true });
+}
+function finish(won) {
+  state = won ? "done" : "out"; endAt = performance.now();
+  if (won) { saved.set(level % TOTAL + 1); store.set("board", ""); }
+  speedBtn.classList.add("hidden");
+  const wait = calmQ.matches ? 700 : won ? 3200 : 1700;
+  setTimeout(() => {
+    if (state !== (won ? "done" : "out")) return;
+    tools.classList.add("gone"); endBox.classList.remove("hidden");
+    nextBtn.classList.toggle("hidden", !won); againBtn.classList.toggle("hidden", won);
+    (won ? nextBtn : againBtn).focus({ preventScroll: true });
+  }, wait);
+}
+
+// ---------- the night: time runs, objects slide, draughts drift ----------
+function advance(dt) {
+  if (state !== "play") return;
+  gt += dt;
+  let changed = false;
+  for (const ob of objs) if (ob.busy > 0) { ob.busy = Math.max(0, ob.busy - dt); if (ob.busy === 0) changed = true; }
+  if (changed) refreshBlocked();
+  const here = blockers();
+  room.dr.forEach((d, i) => {
+    const s = dstate[i];
+    if (s.done) return;
+    s.p = (gt - d.spawn) * SPEED - 0.5;                  // position along the path: -0.5 at the opening, k at cell k's centre
+    const reach = Math.min(d.cells.length - 1, Math.floor(s.p + 0.5));
+    while (s.k < reach && !s.done) {
+      s.k++;
+      if (s.k === d.cells.length - 1) { s.done = 2; s.at = gt; s.p = s.k - 0.5; }
+      else if (here[d.cells[s.k]]) { s.done = 1; s.at = gt; s.p = s.k - 0.5; }
+    }
+  });
+  if (dstate.some(s => s.done === 2)) { finish(false); return; }
+  if (gt >= room.D) { gt = room.D; finish(true); }
+}
+
+// ---------- layout ----------
+let VW, VH, dpr, cs, ox, oy, wt, tl = {}, tray = { slots: [] };
+function layout() {
+  VW = innerWidth; VH = innerHeight; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(VW * dpr); cv.height = Math.round(VH * dpr); cv.style.width = VW + "px"; cv.style.height = VH + "px";
+  const { W, H } = room, top = 34, tlH = 50, showRules = !rulesText.classList.contains("hidden");
+  rulesText.style.width = Math.min(VW - 24, 430) + "px";
+  const rulesH = showRules ? rulesText.offsetHeight + 10 : 0;
+  cs = Math.floor(Math.min((VW - 14) / (W + 0.5), (VH - top - tlH - rulesH - 84) / (H + 1.6), 64));
+  wt = Math.max(6, Math.round(cs * 0.25));
+  const block = tlH + H * cs + 2 * wt + 1.5 * cs + rulesH + 62;
+  const y0 = top + Math.max(0, Math.floor((VH - top - block) * 0.2));
+  ox = Math.round((VW - W * cs) / 2);
+  tl = { x: ox + 12, w: W * cs - 24, y: y0 + 26 };
+  oy = y0 + tlH + wt;
+  // the tray: a shelf under the room where unused objects wait, each in its own place
+  const units = objs.map(ob => ob.kind === "screen" ? 2 : 1), sum = units.reduce((a, b) => a + b, 0) + 0.3 * (objs.length - 1);
+  const ts = Math.min(cs * 0.92, (W * cs - 16) / sum), ty = oy + H * cs + wt + 10;
+  let x = ox + (W * cs - sum * ts) / 2;
+  tray = { y: ty, h: ts * 1.2, ts, slots: [] };
+  for (const u of units) { tray.slots.push({ x, y: ty + ts * 0.1, w: u * ts, h: ts }); x += (u + 0.3) * ts; }
+  const below = ty + tray.h + 10;
+  rulesText.style.left = Math.round((VW - Math.min(VW - 24, 430)) / 2) + "px";
+  rulesText.style.top = below + "px";
+  const toolsTop = below + rulesH;
+  tools.style.left = (ox - 4) + "px"; tools.style.width = (W * cs + 8) + "px"; tools.style.top = toolsTop + "px";
+  endBox.style.top = toolsTop + "px";
+  lvlLabel.style.right = Math.max(12, VW - ox - W * cs) + "px";
+  dirty = true;
+}
+
+// ---------- drawing helpers ----------
+const tint = (i, a) => { const h = COL.tints[i % COL.tints.length]; return `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`; };
+const cx0 = c => ox + (c % room.W + 0.5) * cs, cy0 = c => oy + (((c / room.W) | 0) + 0.5) * cs;
+function startPt(d) { const c = d.cells[0]; return [cx0(c) - d.dx * cs * 0.5, cy0(c) - d.dy * cs * 0.5]; }
+function pointAt(d, s) {             // s from -0.5 (the opening) to len - 1 (the candle)
+  if (s <= 0) { const [ax, ay] = startPt(d), f = (s + 0.5) / 0.5; return [ax + (cx0(d.cells[0]) - ax) * f, ay + (cy0(d.cells[0]) - ay) * f]; }
+  const i = Math.min(d.cells.length - 2, Math.floor(s)), f = s - i, a = d.cells[i], b = d.cells[i + 1];
+  return [cx0(a) + (cx0(b) - cx0(a)) * f, cy0(a) + (cy0(b) - cy0(a)) * f];
+}
+function tracePath(d, a, b) {
+  const [x0, y0] = pointAt(d, a); ctx.moveTo(x0, y0);
+  for (let i = Math.floor(a) + 1; i < b; i++) ctx.lineTo(cx0(d.cells[i]), cy0(d.cells[i]));
+  const [x1, y1] = pointAt(d, b); ctx.lineTo(x1, y1);
+}
+function rr(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
+
+function drawFurniture(p) {
+  const x = ox + p.x * cs, y = oy + p.y * cs, w = p.w * cs, h = p.h * cs, m = cs * 0.08;
+  ctx.fillStyle = "rgba(20,12,18,0.35)";
+  if (p.name === "table" || p.name === "plant") { ctx.beginPath(); ctx.ellipse(x + w / 2 + 2, y + h / 2 + 3, w / 2 - m, h / 2 - m, 0, 0, 7); ctx.fill(); }
+  else { rr(x + m + 2, y + m + 3, w - 2 * m, h - 2 * m, cs * 0.1); ctx.fill(); }
+  if (p.name === "bed") {
+    const long = h > w, atStart = long ? p.y === 0 || (p.y + p.h !== room.H && p.y < room.H / 2) : p.x === 0 || (p.x + p.w !== room.W && p.x < room.W / 2);
+    ctx.fillStyle = COL.woodDark; rr(x + m, y + m, w - 2 * m, h - 2 * m, cs * 0.1); ctx.fill();
+    ctx.fillStyle = COL.blanket; rr(x + m * 1.8, y + m * 1.8, w - 3.6 * m, h - 3.6 * m, cs * 0.08); ctx.fill();
+    ctx.fillStyle = COL.blanketLight;
+    if (long) ctx.fillRect(x + m * 1.8, atStart ? y + cs * 0.95 : y + h - cs * 1.05, w - 3.6 * m, cs * 0.1);
+    else ctx.fillRect(atStart ? x + cs * 0.95 : x + w - cs * 1.05, y + m * 1.8, cs * 0.1, h - 3.6 * m);
+    ctx.fillStyle = COL.wax;
+    if (long) { rr(x + w * 0.16, atStart ? y + cs * 0.22 : y + h - cs * 0.72, w * 0.68, cs * 0.5, cs * 0.14); }
+    else { rr(atStart ? x + cs * 0.22 : x + w - cs * 0.72, y + h * 0.16, cs * 0.5, h * 0.68, cs * 0.14); }
+    ctx.fill();
+  } else if (p.name === "table") {
+    ctx.fillStyle = COL.wood; ctx.beginPath(); ctx.ellipse(x + w / 2, y + h / 2, w / 2 - m, h / 2 - m, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = COL.woodLight; ctx.beginPath(); ctx.ellipse(x + w / 2 - cs * 0.06, y + h / 2 - cs * 0.06, w / 2 - m * 2.4, h / 2 - m * 2.4, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = COL.wax; ctx.beginPath(); ctx.arc(x + w * 0.62, y + h * 0.4, cs * 0.13, 0, 7); ctx.fill();
+    ctx.fillStyle = COL.woodDark; ctx.beginPath(); ctx.arc(x + w * 0.62, y + h * 0.4, cs * 0.07, 0, 7); ctx.fill();
+  } else if (p.name === "wardrobe" || p.name === "desk" || p.name === "chest") {
+    ctx.fillStyle = p.name === "desk" ? COL.wood : COL.woodDark; rr(x + m, y + m, w - 2 * m, h - 2 * m, cs * 0.06); ctx.fill();
+    ctx.fillStyle = p.name === "desk" ? COL.woodLight : COL.wood; rr(x + m * 2, y + m * 2, w - 4 * m, h - 4 * m, cs * 0.04); ctx.fill();
+    ctx.strokeStyle = COL.woodDark; ctx.lineWidth = Math.max(1, cs * 0.04); ctx.beginPath();
+    if (p.name === "wardrobe") { if (w > h) { ctx.moveTo(x + w / 2, y + m * 2); ctx.lineTo(x + w / 2, y + h - m * 2); } else { ctx.moveTo(x + m * 2, y + h / 2); ctx.lineTo(x + w - m * 2, y + h / 2); } }
+    if (p.name === "chest") { ctx.moveTo(x + m * 2, y + h / 2); ctx.lineTo(x + w - m * 2, y + h / 2); }
+    ctx.stroke();
+    if (p.name === "desk") { ctx.fillStyle = COL.wax; ctx.fillRect(x + w * 0.22, y + h * 0.3, cs * 0.34, cs * 0.26); ctx.fillStyle = COL.amber; ctx.fillRect(x + w * 0.62, y + h * 0.36, cs * 0.18, cs * 0.18); }
+  } else if (p.name === "chair") {
+    ctx.fillStyle = COL.wood; rr(x + cs * 0.2, y + cs * 0.26, cs * 0.6, cs * 0.56, cs * 0.06); ctx.fill();
+    ctx.fillStyle = COL.woodDark; ctx.fillRect(x + cs * 0.18, y + cs * 0.14, cs * 0.64, cs * 0.14);
+  } else if (p.name === "plant") {
+    ctx.fillStyle = "#a35f38"; ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, cs * 0.3, 0, 7); ctx.fill();
+    ctx.fillStyle = "#6f9a63";
+    for (let k = 0; k < 5; k++) { const a = k * 1.256 + 0.3; ctx.beginPath(); ctx.ellipse(x + w / 2 + Math.cos(a) * cs * 0.15, y + h / 2 + Math.sin(a) * cs * 0.15, cs * 0.17, cs * 0.08, a, 0, 7); ctx.fill(); }
+  }
+}
+
+function drawOpening(op) {
+  const { W, H } = room, along = op.side % 2 === 0;
+  const x = op.side === 0 || op.side === 2 ? ox + op.i * cs : op.side === 1 ? ox + W * cs : ox - wt;
+  const y = op.side === 1 || op.side === 3 ? oy + op.i * cs : op.side === 2 ? oy + H * cs : oy - wt;
+  const w = along ? cs : wt, h = along ? wt : cs, in1 = cs * 0.08;
+  if (op.door) {
+    ctx.fillStyle = COL.doorDark; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = COL.door; ctx.fillRect(along ? x + in1 : x + 1, along ? y + 1 : y + in1, along ? w - 2 * in1 : w - 2, along ? h - 2 : h - 2 * in1);
+    ctx.fillStyle = COL.amber; const kx = along ? x + w * 0.78 : x + w / 2, ky = along ? y + h / 2 : y + h * 0.78;
+    ctx.beginPath(); ctx.arc(kx, ky, Math.max(1.5, wt * 0.16), 0, 7); ctx.fill();
+  } else {
+    ctx.fillStyle = COL.glassDark; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = COL.glass; ctx.fillRect(along ? x + in1 : x + 2, along ? y + 2 : y + in1, along ? w - 2 * in1 : w - 4, along ? h - 4 : h - 2 * in1);
+    ctx.fillStyle = COL.glassDark; if (along) ctx.fillRect(x + w / 2 - 1, y, 2, h); else ctx.fillRect(x, y + h / 2 - 1, w, 2);
+    // a little moonlight on the floor
+    const [ix, iy] = INWARD[op.side], fx = along ? x : ix > 0 ? ox : ox + W * cs - cs * 1.2, fy = along ? (iy > 0 ? oy : oy + H * cs - cs * 1.2) : y;
+    ctx.fillStyle = "rgba(190,200,255,0.045)"; ctx.fillRect(fx, fy, along ? cs : cs * 1.2, along ? cs * 1.2 : cs);
+  }
+}
+
+// objects: x, y the top-left corner in pixels, s the cell size
+function drawObject(kind, o, x, y, s, alpha) {
+  ctx.save(); ctx.globalAlpha = alpha;
+  if (kind === "screen") {
+    const long = 2 * s, n = 4, th = s * 0.2, z = s * 0.13;   // a folding screen seen from above: a zigzag of paper panels
+    ctx.translate(x + (o ? s / 2 : s), y + (o ? s : s / 2)); if (o) ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = "rgba(20,12,18,0.35)"; rr(-long / 2 + s * 0.12, -z - th / 2 + 3, long - s * 0.24, 2 * z + th, th); ctx.fill();
+    const pts = []; for (let k = 0; k <= n; k++) pts.push([-long / 2 + s * 0.14 + k * (long - s * 0.28) / n, k % 2 ? z : -z]);
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = COL.woodDark; ctx.lineWidth = th + s * 0.08; ctx.beginPath(); pts.forEach(([a, b], k) => k ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); ctx.stroke();
+    for (let k = 0; k < n; k++) {
+      ctx.strokeStyle = k % 2 ? "#e2d2ae" : COL.wax; ctx.lineWidth = th;
+      ctx.beginPath(); ctx.moveTo(pts[k][0], pts[k][1]); ctx.lineTo(pts[k + 1][0], pts[k + 1][1]); ctx.stroke();
+    }
+    ctx.fillStyle = COL.woodDark; for (const [a, b] of pts) { ctx.beginPath(); ctx.arc(a, b, s * 0.06, 0, 7); ctx.fill(); }
+  } else if (kind === "book") {
+    const cxp = x + s / 2, cyp = y + s / 2;
+    const books = [["#3f6a8a", -0.12, 0.62, 0.46], ["#b5543c", 0.1, 0.56, 0.42], ["#d6ad55", -0.04, 0.48, 0.36]];
+    ctx.fillStyle = "rgba(20,12,18,0.35)"; rr(cxp - s * 0.3 + 2, cyp - s * 0.24 + 3, s * 0.62, s * 0.48, s * 0.05); ctx.fill();
+    books.forEach(([c, a, w, h], k) => {
+      ctx.save(); ctx.translate(cxp, cyp - k * s * 0.03); ctx.rotate(a);
+      ctx.fillStyle = COL.wax; ctx.fillRect(-w * s / 2, -h * s / 2, w * s, h * s);
+      ctx.fillStyle = c; ctx.fillRect(-w * s / 2, -h * s / 2, w * s, h * s * 0.82);
+      ctx.fillStyle = "rgba(0,0,0,0.18)"; ctx.fillRect(-w * s / 2, -h * s / 2, w * s * 0.12, h * s * 0.82);
+      ctx.restore();
+    });
+  } else {
+    const cxp = x + s / 2, cyp = y + s / 2, r = s * 0.34;
+    ctx.fillStyle = "rgba(20,12,18,0.35)"; rr(cxp - r + 2, cyp - r + 3, 2 * r, 2 * r, r * 0.55); ctx.fill();
+    ctx.fillStyle = "#9c4f68"; rr(cxp - r, cyp - r, 2 * r, 2 * r, r * 0.55); ctx.fill();
+    ctx.fillStyle = "#b8677f"; rr(cxp - r * 0.78, cyp - r * 0.8, r * 1.5, r * 1.5, r * 0.45); ctx.fill();
+    ctx.fillStyle = "#7d3c52"; ctx.beginPath(); ctx.arc(cxp, cyp, r * 0.14, 0, 7); ctx.fill();
+    ctx.fillStyle = COL.amber; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.beginPath(); ctx.arc(cxp + a * r * 0.92, cyp + b * r * 0.92, s * 0.045, 0, 7); ctx.fill(); }
+  }
+  ctx.restore();
+}
+
+function flameScale(now) {
+  if (state === "out") return calmQ.matches ? 0 : Math.max(0, 1 - (now - endAt) / 900);
+  if (state === "done") return calmQ.matches ? 0 : Math.max(0, 1 - (now - endAt) / 1600);
+  return 1;
+}
+function drawCandle(now) {
+  const x = ox + (room.cx + 0.5) * cs, y = oy + (room.cy + 0.5) * cs;
+  const left = state === "plan" ? 1 : Math.max(0, 1 - gt / room.D), fs = flameScale(now);
+  const still = calmQ.matches;
+  let near = 0;
+  if (state === "play") room.dr.forEach((d, i) => { const s = dstate[i]; if (!s.done && s.p > d.cells.length - 4) near = Math.max(near, 1 - (d.cells.length - 1 - s.p) / 3); });
+  const fl = still ? 1 : 1 + (0.05 + near * 0.12) * Math.sin(now * 0.0029) + (0.035 + near * 0.1) * Math.sin(now * 0.0071 + 1.3);
+  // warm glow on the floor
+  if (fs > 0) {
+    const g = ctx.createRadialGradient(x, y, cs * 0.2, x, y, cs * 3.6);
+    g.addColorStop(0, `rgba(255,178,90,${0.34 * fs * fl})`); g.addColorStop(1, "rgba(255,178,90,0)");
+    ctx.fillStyle = g; ctx.fillRect(ox, oy, room.W * cs, room.H * cs);
+  }
+  // saucer, wax, wick, flame (seen a little from the side)
+  ctx.fillStyle = COL.woodDark; ctx.beginPath(); ctx.ellipse(x, y + cs * 0.22, cs * 0.36, cs * 0.16, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = "#a8794c"; ctx.beginPath(); ctx.ellipse(x, y + cs * 0.2, cs * 0.3, cs * 0.12, 0, 0, 7); ctx.fill();
+  const bw = cs * 0.24, bh = cs * (0.12 + 0.42 * left), by = y + cs * 0.2 - bh;
+  ctx.fillStyle = COL.waxShade; ctx.fillRect(x - bw / 2, by, bw, bh);
+  ctx.fillStyle = COL.wax; ctx.fillRect(x - bw / 2, by, bw * 0.62, bh);
+  ctx.fillStyle = "#fff8e8"; ctx.beginPath(); ctx.ellipse(x, by, bw / 2, bw * 0.22, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = "#3a2a1e"; ctx.lineWidth = Math.max(1, cs * 0.03); ctx.beginPath(); ctx.moveTo(x, by); ctx.lineTo(x, by - cs * 0.06); ctx.stroke();
+  if (fs > 0) {
+    const fh = cs * 0.36 * fs * fl, fw = cs * 0.12 * fs, lean = still ? 0 : near * cs * 0.05 * Math.sin(now * 0.004), fy = by - cs * 0.05;
+    ctx.fillStyle = "rgba(255,160,70,0.9)";
+    ctx.beginPath(); ctx.moveTo(x - fw, fy); ctx.quadraticCurveTo(x - fw, fy - fh * 0.55, x + lean, fy - fh); ctx.quadraticCurveTo(x + fw, fy - fh * 0.55, x + fw, fy); ctx.quadraticCurveTo(x, fy + fw * 0.8, x - fw, fy); ctx.fill();
+    ctx.fillStyle = "#fff1c2";
+    ctx.beginPath(); ctx.moveTo(x - fw * 0.5, fy); ctx.quadraticCurveTo(x - fw * 0.5, fy - fh * 0.4, x + lean * 0.6, fy - fh * 0.62); ctx.quadraticCurveTo(x + fw * 0.5, fy - fh * 0.4, x + fw * 0.5, fy); ctx.quadraticCurveTo(x, fy + fw * 0.4, x - fw * 0.5, fy); ctx.fill();
+  }
+  if ((state === "out" || state === "done") && !(state === "done" && fs > 0.2)) {     // a thin curl of smoke
+    const t = (now - endAt) / 1000 - (state === "done" ? 1.2 : 0.4), a = still ? 0.35 : Math.max(0, Math.min(0.5, t * 0.8) * (1 - t / 4));
+    if (a > 0) {
+      ctx.strokeStyle = `rgba(210,205,220,${a})`; ctx.lineWidth = Math.max(1.5, cs * 0.04); ctx.beginPath();
+      for (let k = 0; k <= 16; k++) { const f = k / 16, sy = by - cs * 0.08 - f * cs * 0.9, sx = x + Math.sin(f * 5 + (still ? 0 : t * 1.5)) * cs * 0.07 * f; k ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); }
+      ctx.stroke();
+    }
+  }
+}
+
+function drawTimeline(now) {
+  const { x, w, y } = tl, D = room.D, tx = s => x + (s / D) * w;
+  ctx.fillStyle = COL.tline; rr(x, y - 3, w, 6, 3); ctx.fill();
+  if (state !== "plan") { ctx.fillStyle = COL.amber; rr(x, y - 3, Math.max(6, tx(gt) - x), 6, 3); ctx.fill(); }
+  // the end of the night: a small candle stub
+  ctx.fillStyle = COL.wax; ctx.fillRect(x + w + 4, y - 5, 6, 10);
+  ctx.fillStyle = COL.amber; ctx.beginPath(); ctx.ellipse(x + w + 7, y - 9, 2.5, 4, 0, 0, 7); ctx.fill();
+  ctx.font = "bold 11px system-ui, -apple-system, 'Segoe UI', sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  room.dr.forEach((d, i) => {
+    const mx = tx(d.arrive), my = y + (i % 2 ? 13 : -13), s = state === "plan" ? null : dstate[i];
+    const stopped = blockedIdx[i] >= 0, gone = s && s.done;
+    ctx.strokeStyle = tint(i, gone ? 0.25 : 0.6); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(mx, y + (i % 2 ? 3 : -3)); ctx.lineTo(mx, my + (i % 2 ? -8 : 8)); ctx.stroke();
+    ctx.fillStyle = tint(i, gone ? 0.22 : stopped ? 0.5 : 1);
+    ctx.beginPath(); ctx.arc(mx, my, 8, 0, 7); ctx.fill();
+    ctx.fillStyle = gone ? "rgba(27,20,36,0.6)" : COL.bg; ctx.fillText(String(i + 1), mx, my + 0.5);
+  });
+  if (state === "play") { ctx.fillStyle = "#ffe3b0"; ctx.beginPath(); ctx.arc(tx(gt), y, 5, 0, 7); ctx.fill(); }
+}
+
+function drawLabel(d, i, alpha) {
+  const [x, y] = startPt(d), r = Math.max(8, cs * 0.19);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = COL.bg; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.fillStyle = tint(i, blockedIdx[i] >= 0 ? 0.55 : 1); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.fillStyle = COL.bg; ctx.font = `bold ${Math.round(r * 1.25)}px system-ui, -apple-system, 'Segoe UI', sans-serif`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(i + 1), x, y + 0.5);
+  ctx.globalAlpha = 1;
+}
+
+function objPos(ob, i) {             // where an object is drawn now: { x, y, s } (top-left corner in pixels, cell size)
+  if (drag && drag.i === i && drag.moved) {
+    const [w, h] = dims(ob);
+    return { x: drag.px - drag.fx * w * cs, y: drag.py - drag.fy * h * cs, s: cs, ghost: true };
+  }
+  if (!ob.placed) { const sl = tray.slots[i]; return { x: sl.x, y: sl.y, s: tray.ts }; }
+  if (ob.busy > 0 && ob.dur > 0) {
+    const f = 1 - ob.busy / ob.dur;
+    return { x: ox + (ob.fx + (ob.x - ob.fx) * f) * cs, y: oy + (ob.fy + (ob.y - ob.fy) * f) * cs, s: cs };
+  }
+  return { x: ox + ob.x * cs, y: oy + ob.y * cs, s: cs };
+}
+
+function draw(now) {
+  dirty = false;
+  const still = calmQ.matches, { W, H } = room;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, VW, VH);
+  drawTimeline(now);
+  // walls and floor
+  ctx.fillStyle = COL.wall; rr(ox - wt, oy - wt, W * cs + 2 * wt, H * cs + 2 * wt, wt * 0.6); ctx.fill();
+  ctx.strokeStyle = COL.wallEdge; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = COL.floor; ctx.fillRect(ox, oy, W * cs, H * cs);
+  ctx.fillStyle = COL.plank;
+  for (let r = 0; r <= H * 2; r++) {
+    const py = oy + r * cs / 2; if (r) ctx.fillRect(ox, py - 0.5, W * cs, 1);
+    for (let k = (r * 3) % 5; k < W * 2; k += 5) if (r < H * 2) ctx.fillRect(ox + k * cs / 2 + (r % 2) * cs * 0.25, py, 1, cs / 2);
+  }
+  drawCandleGlowZone();
+  for (const p of room.pieces) drawFurniture(p);
+  for (const op of room.openings) drawOpening(op);
+  // draught paths: bright up to the first object in the way, faint after it
+  const dash = [Math.max(3, cs * 0.16), Math.max(3, cs * 0.16)];
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  room.dr.forEach((d, i) => {
+    const s = state === "plan" ? null : dstate[i];
+    if (s && s.done) return;
+    const end = d.cells.length - 1, b = blockedIdx[i];
+    ctx.setLineDash(dash); ctx.lineDashOffset = still ? 0 : -(now / 1000) * cs * 0.35;
+    ctx.lineWidth = Math.max(2, cs * 0.065);
+    ctx.strokeStyle = tint(i, 0.88); ctx.beginPath(); tracePath(d, -0.5, b >= 0 ? b - 0.5 : end); ctx.stroke();
+    if (b >= 0) { ctx.strokeStyle = tint(i, 0.18); ctx.beginPath(); tracePath(d, b - 0.5, end); ctx.stroke(); }
+    ctx.setLineDash([]);
+  });
+  // objects on the floor (a sliding or turning object is drawn see-through: it stops nothing until it settles)
+  objs.forEach((ob, i) => {
+    if (!ob.placed || (drag && drag.i === i && drag.moved)) return;
+    const p = objPos(ob, i);
+    drawObject(ob.kind, ob.o, p.x, p.y, p.s, ob.busy > 0 ? 0.55 : 1);
+  });
+  drawCandle(now);
+  // the draughts on their way: soft wisps that drift along the path
+  if (state !== "plan") room.dr.forEach((d, i) => {
+    const s = dstate[i]; if (s.p <= -0.5) return;
+    let a = 1;
+    if (s.done) { a = still ? 0 : Math.max(0, 1 - (gt - s.at) / 0.9); if (s.done === 2) a = 0; if (a <= 0) return; }
+    const head = s.p, tail = Math.max(-0.5, head - 2.6), steps = 10;
+    for (let k = 0; k < steps; k++) {
+      const s0 = tail + (head - tail) * k / steps, s1 = tail + (head - tail) * (k + 1) / steps, f = (k + 1) / steps;
+      ctx.strokeStyle = f > 0.7 ? `rgba(248,248,255,${(0.15 + 0.8 * f) * a})` : tint(i, (0.15 + 0.8 * f) * a); ctx.lineWidth = cs * (0.08 + 0.12 * f);
+      ctx.beginPath(); tracePath(d, s0, s1); ctx.stroke();
+    }
+  });
+  room.dr.forEach((d, i) => { if (!(state !== "plan" && dstate[i].done)) drawLabel(d, i, 1); });
+  // the room grows dark when the candle has burnt down
+  if (state === "done") {
+    const a = still ? 0.6 : Math.min(0.6, Math.max(0, (now - endAt - 600) / 4000) * 0.6);
+    ctx.fillStyle = `rgba(12,8,20,${a})`; ctx.fillRect(ox - wt, oy - wt, W * cs + 2 * wt, H * cs + 2 * wt);
+  }
+  // the tray
+  ctx.fillStyle = "#2a1f31"; rr(ox, tray.y, W * cs, tray.h, 8); ctx.fill();
+  tray.slots.forEach((sl, i) => {
+    ctx.strokeStyle = "rgba(205,181,146,0.22)"; ctx.lineWidth = 1; ctx.setLineDash([3, 4]); rr(sl.x + 2, sl.y + 2, sl.w - 4, sl.h - 4, 6); ctx.stroke(); ctx.setLineDash([]);
+    const ob = objs[i];
+    if (!ob.placed && !(drag && drag.i === i && drag.moved)) drawObject(ob.kind, 0, sl.x, sl.y, tray.ts, 1);
+  });
+  // the object being dragged, with its place on the floor
+  if (drag && drag.moved) {
+    const ob = objs[drag.i], p = objPos(ob, drag.i), t = dropTarget();
+    if (t && t.ok) {
+      const [w, h] = ob.kind === "screen" ? (t.o ? [1, 2] : [2, 1]) : [1, 1];
+      ctx.strokeStyle = "rgba(255,227,176,0.8)"; ctx.lineWidth = 2; rr(ox + t.x * cs + 2, oy + t.y * cs + 2, w * cs - 4, h * cs - 4, 6); ctx.stroke();
+    }
+    drawObject(ob.kind, ob.o, p.x, p.y, cs, t && !t.ok ? 0.45 : 0.9);
+  }
+}
+function drawCandleGlowZone() {     // the three by three cells round the candle, where nothing may stand
+  const { cx, cy } = room, x = ox + (cx - 1) * cs, y = oy + (cy - 1) * cs;
+  ctx.fillStyle = "rgba(240,166,74,0.12)"; rr(x + 3, y + 3, 3 * cs - 6, 3 * cs - 6, cs * 0.5); ctx.fill();
+  ctx.strokeStyle = "rgba(240,166,74,0.5)"; ctx.lineWidth = 1.5; ctx.setLineDash([4, 5]); ctx.stroke(); ctx.setLineDash([]);
+}
+
+// ---------- input: drag objects between the tray and the floor, tap a screen to turn it ----------
+let drag = null;
+function objAt(px, py) {
+  for (let i = objs.length - 1; i >= 0; i--) {
+    const ob = objs[i], p = objPos(ob, i), [w, h] = ob.placed ? dims(ob) : [ob.kind === "screen" ? 2 : 1, 1];
+    const pad = ob.placed ? 0 : 4;
+    if (px >= p.x - pad && px < p.x + w * p.s + pad && py >= p.y - pad && py < p.y + h * p.s + pad) return i;
+  }
+  return -1;
+}
+function dropTarget() {
+  const ob = objs[drag.i], [w, h] = dims(ob);
+  const left = drag.px - drag.fx * w * cs, topp = drag.py - drag.fy * h * cs;
+  const inRoom = drag.px >= ox - wt && drag.px < ox + room.W * cs + wt && drag.py >= oy - wt && drag.py < oy + room.H * cs + wt;
+  if (!inRoom) return null;                                     // outside the room: back to the tray
+  const x = Math.round((left - ox) / cs), y = Math.round((topp - oy) / cs);
+  if (canPut(ob, x, y, ob.o) || ob.kind !== "screen") return { x, y, o: ob.o, ok: canPut(ob, x, y, ob.o) };
+  // a screen that does not fit this way round may fit turned, over the cell under the finger
+  const o = 1 - ob.o, px = Math.floor((drag.px - ox) / cs), py = Math.floor((drag.py - oy) / cs);
+  for (const [ax, ay] of [[px, py], [px - (o ? 0 : 1), py - (o ? 1 : 0)]]) if (canPut(ob, ax, ay, o)) return { x: ax, y: ay, o, ok: true };
+  return { x, y, o: ob.o, ok: false };
+}
+cv.addEventListener("pointerdown", e => {
+  if ((state !== "plan" && state !== "play") || drag) return;
+  const i = objAt(e.clientX, e.clientY); if (i < 0) return;
+  const ob = objs[i], p = objPos(ob, i), [w, h] = ob.placed ? dims(ob) : [ob.kind === "screen" ? 2 : 1, 1];
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  drag = { id: e.pointerId, i, sx: e.clientX, sy: e.clientY, px: e.clientX, py: e.clientY, moved: false,
+    fx: Math.min(0.95, Math.max(0.05, (e.clientX - p.x) / (w * p.s))), fy: Math.min(0.95, Math.max(0.05, (e.clientY - p.y) / (h * p.s))) };
+});
+cv.addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  drag.px = e.clientX; drag.py = e.clientY;
+  if (!drag.moved && Math.hypot(drag.px - drag.sx, drag.py - drag.sy) > 7) drag.moved = true;
+  dirty = true;
+});
+function release(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag, ob = objs[d.i];
+  if (!d.moved) { drag = null; if (ob.placed && ob.kind === "screen") turn(ob); dirty = true; return; }
+  const t = dropTarget(); drag = null;
+  if (!t) { if (ob.placed) { ob.placed = false; ob.busy = 0; } }
+  else if (t.ok) moveTo(ob, t.x, t.y, t.o);
+  afterChange();
+}
+cv.addEventListener("pointerup", release);
+cv.addEventListener("pointercancel", e => { if (drag && e.pointerId === drag.id) { drag = null; dirty = true; } });
+function moveTo(ob, x, y, o) {
+  if (state === "play") {           // in the night an object slides slowly, from wherever it is now
+    const i = objs.indexOf(ob), p = objPos(ob, i);
+    ob.fx = (p.x - ox) / cs; ob.fy = (p.y - oy) / cs;
+    ob.dur = ob.busy = Math.max(o !== ob.o ? TURN : 0.6, Math.hypot(x - ob.fx, y - ob.fy) / SLIDE);
+  }
+  Object.assign(ob, { placed: true, x, y, o });
+}
+function turn(ob) {
+  const o = 1 - ob.o, tries = o ? [[0, 0], [0, -1], [1, 0], [1, -1]] : [[0, 0], [-1, 0], [0, 1], [-1, 1]];
+  for (const [ax, ay] of tries) if (canPut(ob, ob.x + ax, ob.y + ay, o)) { moveTo(ob, ob.x + ax, ob.y + ay, o); afterChange(); return; }
+}
+function afterChange() {
+  if (state === "plan") saveBoard();
+  refreshBlocked();
+}
+lightBtn.addEventListener("click", light);
+againBtn.addEventListener("click", again);
+nextBtn.addEventListener("click", () => { newLevel(level % TOTAL + 1); });
+rulesBtn.addEventListener("click", () => { rulesText.classList.toggle("hidden"); layout(); });
+speedBtn.addEventListener("click", () => { speedIdx = (speedIdx + 1) % SPEEDS.length; speedBtn.textContent = SPEEDS[speedIdx] + "×"; });
+
+// ---------- loop: about 30 frames a second ----------
+let last = 0;
+function frame(t) {
+  if (t - last >= 30) {
+    const dt = Math.min(0.1, (t - last) / 1000); last = t;
+    advance(dt * SPEEDS[speedIdx]);
+    const moving = state === "play" || (state === "plan" && !calmQ.matches) || ((state === "done" || state === "out") && t - endAt < 6000);
+    if (dirty || moving || drag) draw(t);
+  }
+  requestAnimationFrame(frame);
+}
+addEventListener("resize", layout);
+calmQ.addEventListener && calmQ.addEventListener("change", () => { dirty = true; });
+
+newLevel(level);
+requestAnimationFrame(t => { last = t; frame(t); });
+
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}
+</script>
+</body>
+</html>
