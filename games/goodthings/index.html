@@ -1,0 +1,1007 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1530">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Three good things</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<script>document.title = sleepLang.tr("Three good things", "Trois bonnes choses");</script>
+<!--
+  Three good things: before sleep, the player writes three good things from the day, and each
+  becomes the seed of a night-blooming plant to settle in a small moonlit garden.
+  Background: the "three good things" exercise comes from Seligman, Steen, Park & Peterson (2005,
+  American Psychologist); grateful people report more positive thoughts before sleep and sleep
+  better (Wood, Joseph, Lloyd & Atkins, 2009, Journal of Psychosomatic Research; a correlational study).
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #0e1530; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; }
+  #c { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
+    color: #e6ebfa; background: #1a2448; border: 1px solid #5a6ba0; border-radius: 6px;
+    min-width: 104px; height: 46px; padding: 0 14px; cursor: pointer; }
+  button:active { background: #141c3a; }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #e6ebfa; outline-offset: 3px; }
+  #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px; line-height: 28px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #a3b1d6; text-decoration: none; }
+  #lvl { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 12px; line-height: 28px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #a3b1d6; }
+  #legend { position: fixed; margin: 0; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #c6d0ea; }
+  #legend .row { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; }
+  #legend .row canvas { flex: none; width: 48px; height: 24px; }
+  #legend .note { color: #a3b1d6; margin: 0 0 6px; text-wrap: balance; }
+  #legend b { font-weight: 600; color: #eef2ff; }
+  #tools { position: fixed; display: flex; justify-content: space-between; }
+  #tools button { min-width: 0; padding: 0 14px; font-size: 13px; color: #c6d0ea; }
+  #rulesBtn { background: none !important; border-color: transparent !important; padding: 0 4px !important; }
+  #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; }
+  .lab { position: fixed; max-width: 210px; padding: 6px 10px; border-radius: 8px; text-align: center;
+    font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; color: #f1f4ff;
+    background: rgba(14, 21, 48, .88); border: 1px solid rgba(223, 230, 255, .35);
+    opacity: 0; transition: opacity .8s ease; pointer-events: none; overflow-wrap: anywhere; }
+  .lab.on { opacity: 1; }
+  .panel { position: fixed; inset: 0; background: rgba(11, 17, 40, .95); overflow-y: auto;
+    touch-action: pan-y; display: flex; justify-content: center; align-items: flex-start; }
+  .panel .inner { width: min(92vw, 400px); padding: calc(52px + env(safe-area-inset-top)) 0 32px;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #c6d0ea; }
+  .panel h1 { font: 600 18px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; color: #eef2ff; margin: 0 0 6px; }
+  .panel p { margin: 0 0 14px; }
+  .seed { display: block; margin: 0 0 12px; }
+  .seed .name { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #a3b1d6; margin: 0 0 4px; }
+  .seed .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .seed input { box-sizing: border-box; width: 100%; height: 46px; padding: 0 12px; border-radius: 6px;
+    font: 16px system-ui, -apple-system, "Segoe UI", sans-serif; color: #f1f4ff; background: #18214a;
+    border: 1px solid #4c5b8e; -webkit-user-select: text; user-select: text; touch-action: manipulation; }
+  .seed input::placeholder { color: #7f8cb4; }
+  .quiet { font-size: 13px; color: #a3b1d6; }
+  .btns { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 18px; }
+  .link { background: none; border-color: transparent; color: #a3b1d6; font-size: 13px; padding: 0 4px; min-width: 0; }
+  #pastList .day { margin: 0 0 14px; }
+  #pastList .date { font-size: 13px; color: #a3b1d6; margin: 0 0 4px; }
+  #pastList .entry { display: flex; gap: 8px; align-items: baseline; color: #e6ebfa; margin: 0 0 2px; overflow-wrap: anywhere; }
+  #pastList .entry .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #c6d0ea; transform: translateY(-1px); }
+  .hidden { display: none !important; }
+  .gone { visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+<div id="lvl"></div>
+<div id="legend"></div>
+<div id="tools"><button id="rulesBtn"><span class="en">rules</span><span class="fr">règles</span></button><button id="undo"><span class="en">undo</span><span class="fr">annuler</span></button></div>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
+<div id="labels"></div>
+
+<div id="write" class="panel hidden"><div class="inner">
+  <h1><span class="en">three good things from today</span><span class="fr">trois bonnes choses de la journée</span></h1>
+  <p><span class="en">Each one becomes the seed of a flower that opens at night.</span><span class="fr">Chacune devient la graine d’une fleur qui s’ouvre la nuit.</span></p>
+  <div id="seeds"></div>
+  <p class="quiet"><span class="en">What you write stays in this browser, on this device.</span><span class="fr">Ce que vous écrivez reste dans ce navigateur, sur cet appareil.</span></p>
+  <div class="btns"><button id="plant"><span class="en">plant</span><span class="fr">planter</span></button><button id="skip"><span class="en">skip writing</span><span class="fr">planter sans écrire</span></button></div>
+  <button id="pastBtn" class="link"><span class="en">past evenings</span><span class="fr">soirées passées</span></button>
+</div></div>
+
+<div id="past" class="panel hidden"><div class="inner">
+  <h1><span class="en">past evenings</span><span class="fr">soirées passées</span></h1>
+  <div id="pastList"></div>
+  <div class="btns" id="pastBtns"><button id="close"><span class="en">close</span><span class="fr">fermer</span></button><button id="clear"><span class="en">clear</span><span class="fr">effacer</span></button></div>
+  <div id="confirm" class="hidden"><p><span class="en">Clear every entry?</span><span class="fr">Tout effacer&nbsp;?</span></p>
+    <div class="btns"><button id="clearYes"><span class="en">clear</span><span class="fr">effacer</span></button><button id="clearNo"><span class="en">keep</span><span class="fr">garder</span></button></div></div>
+</div></div>
+<script>
+"use strict";
+// ---------- core ----------
+// seeded random
+let seed = 0;
+function rnd() { // mulberry32
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+const pick = a => a[Math.floor(rnd() * a.length)];
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function seedFor(n) {            // a fixed scramble of the level number
+  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+
+// the plants, and what each one needs
+const MOON = 0, PRIM = 1, PHLOX = 2, TOB = 3, JAS = 4;
+//  moonflower: moonlight (nothing tall on its row between it and the moon)
+//  evening primrose: beside a path or a stone
+//  night phlox: beside something tall (a tall plant or a bush)
+//  tobacco flower (tall): beside the wall (the top row) or a bush
+//  night jasmine (tall): no other plant beside it
+const TALL = [false, false, false, true, true];
+const ORDER = [JAS, TOB, MOON, PRIM, PHLOX];   // the solver places tall plants first, so every need can be checked at once
+// the plot: dug beds take one plant each; lawn, paths and stones are low; bushes are tall
+const BED = 0, PATH = 1, STONE = 2, BUSH = 3, LAWN = 4;
+
+function neighbours(w, h) {
+  const nb = [];
+  for (let i = 0; i < w * h; i++) {
+    const x = i % w, y = (i / w) | 0, l = [];
+    if (y > 0) l.push(i - w); if (x > 0) l.push(i - 1); if (x < w - 1) l.push(i + 1); if (y < h - 1) l.push(i + w);
+    nb.push(l);
+  }
+  return nb;
+}
+// occ: per cell, the kind of plant growing there or -1
+const tallAt = (L, occ, k) => L.cell[k] === BUSH || (occ[k] >= 0 && TALL[occ[k]]);
+function litAt(L, occ, c) {      // moonlight comes in from the moon's side of the plot, along each row
+  const y = (c / L.w) | 0;
+  if (L.moonLeft) { for (let k = y * L.w; k < c; k++) if (tallAt(L, occ, k)) return false; }
+  else { for (let k = c + 1; k < (y + 1) * L.w; k++) if (tallAt(L, occ, k)) return false; }
+  return true;
+}
+function needMet(L, occ, sp, c) {   // the plant's own need, with the rest of the garden as it is
+  const nb = L.nb[c];
+  switch (sp) {
+    case MOON: return litAt(L, occ, c);
+    case PRIM: return nb.some(d => L.cell[d] === PATH || L.cell[d] === STONE);
+    case PHLOX: return nb.some(d => tallAt(L, occ, d));
+    case TOB: return c < L.w || nb.some(d => L.cell[d] === BUSH);
+    case JAS: return nb.every(d => occ[d] < 0);
+  }
+  return false;
+}
+function fits(L, occ, sp, c) {
+  if (L.cell[c] !== BED || occ[c] >= 0) return false;
+  for (const d of L.nb[c]) if (occ[d] === JAS) return false;   // a jasmine already there wants room
+  return needMet(L, occ, sp, c);
+}
+
+// every way to plant the given kinds (identical plants counted once), up to a limit
+function search(L, species, limit, random, nodeCap) {
+  const list = species.slice().sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+  const N = L.w * L.h, occ = new Int8Array(N).fill(-1), at = new Int16Array(list.length);
+  const cells = [...Array(N).keys()], cap = nodeCap || 400000;
+  let count = 0, nodes = 0, first = null, aborted = false;
+  const go = k => {
+    if (k === list.length) { count++; if (!first) first = Array.from(occ); return count >= limit; }
+    if (++nodes > cap) { aborted = true; return true; }
+    const sp = list[k], order = random ? shuffle(cells.slice()) : cells;
+    const from = !random && k > 0 && list[k - 1] === sp ? at[k - 1] + 1 : 0;
+    for (let j = from; j < N; j++) {
+      const c = order[j];
+      if (!fits(L, occ, sp, c)) continue;
+      occ[c] = sp; at[k] = c;
+      const stop = go(k + 1);
+      occ[c] = -1;
+      if (stop) return true;
+    }
+    return false;
+  };
+  go(0);
+  return { count, first, aborted };
+}
+
+// ---------- levels ----------
+const TOTAL = 200;
+function sizeFor(lv) {           // [columns, rows]
+  if (lv <= 6) return [4, 4];
+  if (lv <= 20) return [5, 5];
+  if (lv <= 50) return [5, 6];
+  if (lv <= 100) return [6, 6];
+  if (lv <= 150) return [6, 7];
+  return [7, 7];
+}
+const hardFor = lv => lv > 4 && lv % 4 === 0;   // every fourth level a tighter garden
+function poolFor(lv) {
+  if (lv <= 3) return [MOON, PRIM, TOB];
+  if (lv <= 8) return [MOON, PRIM, TOB, PHLOX];
+  return [MOON, PRIM, PHLOX, TOB, JAS];
+}
+function extrasFor(lv) {         // plants already growing in pots, to set out with the three seeds
+  if (lv <= 10) return hardFor(lv) ? 1 : 0;
+  return Math.min(5, Math.floor((lv - 1) / 35) + 1 + (hardFor(lv) ? 1 : 0));
+}
+function targetFor(lv) {         // the most ways the garden may be planted
+  if (hardFor(lv)) return lv <= 20 ? 3 : 2;
+  return 120;
+}
+
+function makeLayout(w, h) {
+  const N = w * h, cell = new Uint8Array(N);
+  // a path wanders in from one edge
+  if (rnd() < 0.6) {             // from the bottom, upwards
+    let x = ri(0, w - 1), y = h - 1; const stop = ri(1, h - 2);
+    cell[y * w + x] = PATH;
+    while (y > stop) {
+      if (rnd() < 0.35) { const nx = x + (rnd() < 0.5 ? -1 : 1); if (nx >= 0 && nx < w) { x = nx; cell[y * w + x] = PATH; } }
+      y--; cell[y * w + x] = PATH;
+    }
+  } else {                       // from a side, across
+    const left = rnd() < 0.5; let x = left ? 0 : w - 1, y = ri(1, h - 1); const len = ri(2, w - 1);
+    cell[y * w + x] = PATH;
+    for (let k = 1; k < len; k++) {
+      if (rnd() < 0.3) { const ny = y + (rnd() < 0.5 ? -1 : 1); if (ny >= 1 && ny < h) { y = ny; cell[y * w + x] = PATH; } }
+      x += left ? 1 : -1; cell[y * w + x] = PATH;
+    }
+  }
+  const put = (kind, k) => {
+    for (let t = 0; t < k * 20 && k > 0; t++) { const c = ri(0, N - 1); if (cell[c] === BED) { cell[c] = kind; k--; } }
+  };
+  put(STONE, ri(1, Math.max(1, Math.floor(N / 12))));
+  put(BUSH, ri(1, 2) + (N >= 36 && rnd() < 0.5 ? 1 : 0));
+  return { w, h, cell, moonLeft: rnd() < 0.5, nb: neighbours(w, h) };
+}
+
+// a level: plants set out on a free plot until every need is met; their cells become dug beds,
+// with a few spare beds where a plant could plausibly go; the rest of the plot is lawn.
+// Spare beds are taken away until only a few ways to plant the garden remain.
+function sparesFor(lv) { return lv <= 3 ? 3 : hardFor(lv) ? 1 : 2; }
+function generate(lv) {
+  const [w, h] = sizeFor(lv), target = targetFor(lv), base = seedFor(lv), pool = poolFor(lv), N = w * h;
+  const ways = (L, species) => { const r = search(L, species, target + 1, false, 150000); return r.aborted ? Infinity : r.count; };
+  let best = null;
+  for (let a = 0; a < 400; a++) {
+    seed = (base + Math.imul(a, 0x9e3779b1)) | 0;
+    const seeds = shuffle(pool.slice()).slice(0, 3);
+    if (lv === 4 && !seeds.includes(PHLOX)) seeds[ri(0, 2)] = PHLOX;   // a new plant shows up among the seeds
+    if (lv === 9 && !seeds.includes(JAS)) seeds[ri(0, 2)] = JAS;
+    const species = seeds.concat(Array.from({ length: extrasFor(lv) }, () => pick(pool)));
+    const L = makeLayout(w, h);
+    const s = search(L, species, 1, true, 20000);
+    if (!s.first) continue;
+    const sol = Int8Array.from(s.first);
+    // spare beds: first where one of the level's plants would be happy, given the answer
+    const likely = [], other = [];
+    for (let c = 0; c < N; c++) {
+      if (L.cell[c] !== BED || sol[c] >= 0) continue;
+      (species.some(sp => fits(L, sol, sp, c)) ? likely : other).push(c);
+    }
+    const spare = shuffle(likely).concat(shuffle(other)).slice(0, sparesFor(lv));
+    for (let c = 0; c < N; c++) if (L.cell[c] === BED && sol[c] < 0 && !spare.includes(c)) L.cell[c] = LAWN;
+    let cnt = ways(L, species);
+    while (cnt > target && spare.length) { L.cell[spare.pop()] = LAWN; cnt = ways(L, species); }
+    const out = { L, species, sol: Array.from(sol), ways: cnt, tries: a + 1 };
+    if (cnt <= target) return out;
+    if (!best || cnt < best.ways) best = out;
+  }
+  return best;
+}
+// ---------- end core ----------
+
+// ---------- look ----------
+const NIGHT = "#0e1530";
+const FLOWER = [                 // per plant: open flower, bud and shade, centre
+  { F: "#f4f5ff", f: "#c3c8e4", c: "#f1d98a" },     // moonflower: white
+  { F: "#f6e78c", f: "#c9bb6c", c: "#e0a94c" },     // evening primrose: pale yellow
+  { F: "#cbb2f6", f: "#9f8bcc", c: "#f6efff" },     // night phlox: lilac
+  { F: "#f7aecb", f: "#cc88a6", c: "#fde6ef" },     // tobacco flower: pink
+  { F: "#d4f3c2", f: "#a3c993", c: "#fbfff4" },     // night jasmine: pale green-white
+];
+const GREEN = { s: "#6aa88e", l: "#86c4a6", L: "#3f7f6e", d: "#2e5e55" };
+const NAME = [["moonflower", "ipomée bonne-nuit"], ["evening primrose", "onagre"], ["night phlox", "phlox de nuit"],
+  ["tobacco flower", "tabac d’ornement"], ["night jasmine", "jasmin de nuit"]];
+const NEED = [
+  ["needs moonlight: nothing tall on its row between it and the moon.", "veut la lune : rien de haut sur sa ligne entre elle et la lune."],
+  ["grows beside a path or a stone.", "pousse à côté d’une allée ou d’une pierre."],
+  ["grows beside something tall: a tall plant or a bush.", "pousse à côté de quelque chose de haut : une grande plante ou un buisson."],
+  ["tall. grows sheltered: against the wall or beside a bush.", "grand. pousse à l’abri : contre le mur ou à côté d’un buisson."],
+  ["tall. wants room: no other plant beside it.", "grand. veut de la place : aucune autre plante à côté."],
+];
+const SEEDNAME = [["moonflower seed", "graine d’ipomée bonne-nuit"], ["evening primrose seed", "graine d’onagre"],
+  ["night phlox seed", "graine de phlox de nuit"], ["tobacco flower seed", "graine de tabac d’ornement"], ["night jasmine seed", "graine de jasmin de nuit"]];
+
+const SPRITE = [
+  { open: [   // moonflower
+    "...FFFFFF...",
+    "..FFFfFFFF..",
+    ".FFFFfFFFFF.",
+    ".FfffcfffFF.",
+    ".FFFFfFFFFF.",
+    "..FFFfFFFF..",
+    "...FFFFFFl..",
+    "..l..s..ll..",
+    ".lll.s.lll..",
+    ".lldlsldll..",
+    "...ddsdd....",
+    "....dsd.....",
+  ], bud: [
+    "............",
+    "............",
+    ".....ff.....",
+    "....fFFf....",
+    "....fFFf....",
+    ".....fF.....",
+    "......s..l..",
+    "..l...s.ll..",
+    ".lll..s.lll.",
+    ".lldl.sldl..",
+    "...ddsdd....",
+    "....dsd.....",
+  ] },
+  { open: [   // evening primrose
+    ".FFF....FFF.",
+    "FFcFF..FFcFF",
+    ".FfF....FfF.",
+    "..s......s..",
+    "..s..FF..s..",
+    "..sl.Fc.ls..",
+    "...s.s..s...",
+    ".ll.s.ss.ll.",
+    "..lldssdll..",
+    "....dssd....",
+    "....dssd....",
+    ".....dd.....",
+  ], bud: [
+    "............",
+    "..f......f..",
+    ".fFf....fFf.",
+    "..s......s..",
+    "..s......s..",
+    "..sl.f..ls..",
+    "...s.s..s...",
+    ".ll.s.ss.ll.",
+    "..lldssdll..",
+    "....dssd....",
+    "....dssd....",
+    ".....dd.....",
+  ] },
+  { open: [   // night phlox
+    "............",
+    ".F.F....F.F.",
+    "FcFcF..FcFcF",
+    ".F.F.FF.F.F.",
+    "..s.FccF.s..",
+    "..s..FF..s..",
+    "..sl.s..ls..",
+    "...s.s.s....",
+    ".ll.sss..ll.",
+    "..lldsdlll..",
+    "....dsd.....",
+    "....ddd.....",
+  ], bud: [
+    "............",
+    "............",
+    ".f.f....f.f.",
+    "..f..ff..f..",
+    "..s..ff..s..",
+    "..s..s...s..",
+    "..sl.s..ls..",
+    "...s.s.s....",
+    ".ll.sss..ll.",
+    "..lldsdlll..",
+    "....dsd.....",
+    "....ddd.....",
+  ] },
+  { open: [   // tobacco flower, tall
+    "......FF....",
+    ".....FcFF...",
+    "......FF....",
+    "..FF..s.....",
+    ".FcFF.s.....",
+    "..FFs.s..FF.",
+    "....s.s.FFcF",
+    "....sss..FF.",
+    "......s.s...",
+    "......sss...",
+    "......s.....",
+    "..ll..s..ll.",
+    ".llll.s.lll.",
+    "..llldsdll..",
+    ".lll.dsd.ll.",
+    "..lldlsddll.",
+    "...lddsddl..",
+    ".....dsd....",
+  ], bud: [
+    "............",
+    "......f.....",
+    "......f.....",
+    "......s.....",
+    "..f...s.....",
+    "..fs..s.....",
+    "....s.s...f.",
+    "....sss..fs.",
+    "......s.s...",
+    "......sss...",
+    "......s.....",
+    "..ll..s..ll.",
+    ".llll.s.lll.",
+    "..llldsdll..",
+    ".lll.dsd.ll.",
+    "..lldlsddll.",
+    "...lddsddl..",
+    ".....dsd....",
+  ] },
+  { open: [   // night jasmine, tall
+    "............",
+    "......F.....",
+    ".....FcF....",
+    "...dd.F.dd..",
+    "..dLLdLdLLd.",
+    ".dLLFLLLLLLd",
+    ".dLFcFLLdFLd",
+    "dLLLFLdLFcFd",
+    "dLdLLLLLLFLd",
+    "dLLLdLFLLLd.",
+    ".dLFLLFcFLLd",
+    ".dLLdLLFLdLd",
+    "..dLLLLLLLd.",
+    "...ddLLLdd..",
+    ".....dsd....",
+    ".....dsd....",
+    "....ddsdd...",
+    "............",
+  ] },
+];
+SPRITE[JAS].bud = SPRITE[JAS].open.map(r => r.replace(/[Fc]/g, (m, i) => m === "c" ? "f" : "L").replace(/L(?=f)|(?<=f)L/g, "f"));
+const BUSHPIX = [
+  "....dddd....",
+  "..ddLLLddd..",
+  ".dLLLdLLLdd.",
+  ".dLLddLLdLd.",
+  "dLLLLdLLLLLd",
+  "dLdLLLLdLLLd",
+  "dLLLdLLLLdLd",
+  ".dLLLLdLLLd.",
+  ".ddLdLLLLdd.",
+  "..dddddddd..",
+  "....kddk....",
+  "............",
+];
+const BUSHCOL = { d: "#1d4744", L: "#2f6b62", k: "#3a3048" };
+const STONEPIX = [
+  "............",
+  "............",
+  "............",
+  "............",
+  "....GGGG....",
+  "..GGgggGGG..",
+  ".GgggggwggG.",
+  ".GggwggggwG.",
+  ".GgggggggggG",
+  "..GGggggGGG.",
+  "...GGGGGG...",
+  "............",
+];
+const STONECOL = { g: "#9ea7c4", G: "#6e7796", w: "#c6cde2" };
+const ICON = [                   // the need of each plant, as a small picture
+  ["..MMM..", ".MM....", "MM.....", "MM.....", "MM.....", ".MM....", "..MMM.."],          // the moon
+  [".......", ".......", "..MMM..", ".MMMMM.", "MMMMMMM", "mmmmmmm", "......."],          // a stone
+  ["...M...", "..MMM..", ".M.M.M.", "...M...", "...M...", "...M...", "...M..."],          // something tall
+  ["MMMMMMM", "m..m..m", "MMMMMMM", "..m..m.", "MMMMMMM", "m..m..m", "MMMMMMM"],          // the wall
+  ["M.M.M.M", ".......", "M.....M", ".......", "M.....M", ".......", "M.M.M.M"],          // room around
+];
+const ICONCOL = { M: "#dfe6ff", m: "#8f9bc4" };
+const UNMET = "#f2b9a8";         // a soft peach outline round a plant whose need is not met yet
+
+// ---------- dom ----------
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const $ = id => document.getElementById(id);
+const endBox = $("end"), nextBtn = $("next"), lvlLabel = $("lvl"), legend = $("legend"), tools = $("tools");
+const rulesBtn = $("rulesBtn"), undoBtn = $("undo"), labels = $("labels");
+const writePanel = $("write"), seedsBox = $("seeds"), pastPanel = $("past"), pastList = $("pastList");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const tr = (pair) => sleepLang.tr(pair[0], pair[1]);
+
+// ---------- storage ----------
+const store = {
+  get(k) { try { return localStorage.getItem("goodthings." + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem("goodthings." + k, v); } catch (e) {} },
+};
+const saved = {
+  get() { return parseInt(store.get("level"), 10) || 1; },
+  set(n) { store.set("level", String(n)); },
+};
+function readNotes() {
+  try { const a = JSON.parse(store.get("notes")); if (Array.isArray(a)) return a.filter(e => e && typeof e.d === "string" && Array.isArray(e.t)); } catch (e) {}
+  return [];
+}
+function today() {
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+
+// ---------- level state ----------
+let level = Math.min(TOTAL, Math.max(1, saved.get()));
+let L, species, pos, texts, slots, state, selected = -1, undoStack = [], wonAt = 0, dirty = true;
+let showRules = store.get("rules") !== "0", askedRules = false;   // askedRules: shown by hand, even on a small screen
+let timers = [];
+// pos: per plant, the cell it grows in or -1 while it waits in the tray below the plot
+
+function newLevel(lv) {
+  level = lv;
+  lvlLabel.textContent = lv + " / " + TOTAL;
+  const g = generate(lv);
+  L = g.L; species = g.species;
+  pos = new Int16Array(species.length).fill(-1);
+  texts = ["", "", ""];
+  slots = [];
+  for (const sp of species) if (!slots.includes(sp)) slots.push(sp);
+  selected = -1; undoStack = []; wonAt = 0; press = null; askedRules = false;
+  for (const t of timers) clearTimeout(t);
+  timers = []; labels.textContent = "";
+  endBox.classList.add("hidden"); tools.classList.remove("gone");
+  buildLegend();
+  state = "write";
+  try {
+    const b = JSON.parse(store.get("board"));
+    if (b && b.lv === lv && Array.isArray(b.p) && b.p.length === species.length) {
+      const seen = new Set();
+      b.p.forEach((c, i) => { if (c >= 0 && c < L.w * L.h && L.cell[c] === BED && !seen.has(c)) { pos[i] = c; seen.add(c); } });
+      if (Array.isArray(b.t)) texts = [0, 1, 2].map(i => String(b.t[i] || "").slice(0, 60));
+      state = "play";
+    }
+  } catch (e) {}
+  if (state === "write") openWriting(); else writePanel.classList.add("hidden");
+  layout();
+  check(false);
+}
+
+function saveBoard() { store.set("board", JSON.stringify({ lv: level, t: texts, p: Array.from(pos) })); }
+
+// ---------- writing ----------
+const inputs = [];
+function buildSeeds() {
+  seedsBox.textContent = "";
+  inputs.length = 0;
+  for (let i = 0; i < 3; i++) {
+    const lab = document.createElement("label"); lab.className = "seed";
+    const name = document.createElement("span"); name.className = "name";
+    const dot = document.createElement("span"); dot.className = "dot";
+    const txt = document.createElement("span");
+    name.append(dot, txt);
+    const inp = document.createElement("input");
+    inp.type = "text"; inp.maxLength = 60; inp.autocomplete = "off"; inp.spellcheck = true;
+    inp.placeholder = sleepLang.tr("something good from today", "une bonne chose d’aujourd’hui");
+    inp.enterKeyHint = i < 2 ? "next" : "done";
+    inp.addEventListener("keydown", e => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      if (i < 2) inputs[i + 1].inp.focus(); else plantSeeds(true);
+    });
+    lab.append(name, inp);
+    seedsBox.append(lab);
+    inputs.push({ inp, dot, txt });
+  }
+}
+function openWriting() {
+  if (!inputs.length) buildSeeds();
+  for (let i = 0; i < 3; i++) {
+    const sp = species[i];
+    inputs[i].dot.style.background = FLOWER[sp].F;
+    inputs[i].txt.textContent = tr(SEEDNAME[sp]);
+    inputs[i].inp.value = "";
+  }
+  writePanel.classList.remove("hidden");
+  writePanel.scrollTop = 0;
+}
+function plantSeeds(keep) {
+  texts = inputs.map(o => keep ? o.inp.value.replace(/\s+/g, " ").trim().slice(0, 60) : "");
+  const words = texts.filter(Boolean);
+  if (words.length) {
+    const notes = readNotes();
+    notes.push({ d: today(), t: words, k: species.slice(0, 3).filter((sp, i) => texts[i]) });
+    while (notes.length > 2000) notes.shift();
+    store.set("notes", JSON.stringify(notes));
+  }
+  for (const o of inputs) { o.inp.value = ""; o.inp.blur(); }
+  writePanel.classList.add("hidden");
+  state = "play";
+  saveBoard();
+  layout();
+  check(false);
+}
+$("plant").addEventListener("click", () => plantSeeds(true));
+$("skip").addEventListener("click", () => plantSeeds(false));
+
+// ---------- past evenings ----------
+function openPast() {
+  pastList.textContent = "";
+  const notes = readNotes(), byDay = new Map();
+  for (const e of notes) { if (!byDay.has(e.d)) byDay.set(e.d, []); byDay.get(e.d).push(e); }
+  const days = [...byDay.keys()].sort().reverse();
+  if (!days.length) {
+    const p = document.createElement("p"); p.className = "quiet";
+    p.textContent = sleepLang.tr("Nothing written yet.", "Rien d’écrit pour l’instant.");
+    pastList.append(p);
+  }
+  const thisYear = new Date().getFullYear();
+  for (const d of days) {
+    const box = document.createElement("div"); box.className = "day";
+    const head = document.createElement("div"); head.className = "date";
+    const dt = new Date(d + "T12:00:00");
+    const opts = { weekday: "long", day: "numeric", month: "long" };
+    if (dt.getFullYear() !== thisYear) opts.year = "numeric";
+    head.textContent = isNaN(dt) ? d : dt.toLocaleDateString(sleepLang.code === "fr" ? "fr-FR" : "en-GB", opts);
+    box.append(head);
+    for (const e of byDay.get(d)) e.t.forEach((t, j) => {
+      const row = document.createElement("div"); row.className = "entry";
+      const dot = document.createElement("span"); dot.className = "dot";
+      const sp = Array.isArray(e.k) ? e.k[j] : -1;
+      if (FLOWER[sp]) dot.style.background = FLOWER[sp].F;
+      const s = document.createElement("span"); s.textContent = String(t);
+      row.append(dot, s); box.append(row);
+    });
+    pastList.append(box);
+  }
+  $("confirm").classList.add("hidden"); $("pastBtns").classList.remove("hidden");
+  $("clear").classList.toggle("hidden", !days.length);
+  writePanel.classList.add("hidden");
+  pastPanel.classList.remove("hidden");
+  pastPanel.scrollTop = 0;
+  $("close").focus({ preventScroll: true });
+}
+function closePast() { pastPanel.classList.add("hidden"); if (state === "write") writePanel.classList.remove("hidden"); }
+$("pastBtn").addEventListener("click", openPast);
+$("close").addEventListener("click", closePast);
+$("clear").addEventListener("click", () => { $("pastBtns").classList.add("hidden"); $("confirm").classList.remove("hidden"); $("clearNo").focus({ preventScroll: true }); });
+$("clearNo").addEventListener("click", () => { $("confirm").classList.add("hidden"); $("pastBtns").classList.remove("hidden"); });
+$("clearYes").addEventListener("click", () => {
+  store.set("notes", "[]");
+  texts = ["", "", ""];                 // the words of the garden in progress go too
+  if (state === "play") saveBoard();
+  openPast();
+});
+
+// ---------- the legend: one small picture and one plain line per plant ----------
+function pixels(c, m, pal, x0, y0, px) {
+  for (let y = 0; y < m.length; y++) for (let x = 0; x < m[y].length; x++) {
+    const ch = m[y][x]; if (ch === "." || !pal[ch]) continue;
+    c.fillStyle = pal[ch]; c.fillRect(x0 + x * px, y0 + y * px, px, px);
+  }
+}
+const palOf = sp => Object.assign({}, GREEN, FLOWER[sp]);
+function buildLegend() {
+  legend.textContent = "";
+  const d = window.devicePixelRatio || 1;
+  if (level <= 3) {
+    const p = document.createElement("div"); p.className = "note";
+    p.textContent = sleepLang.tr("Tap a plant below, then a dug bed. Tap a planted one to lift it.",
+      "Touchez une plante en bas, puis une planche bêchée. Touchez une plante en terre pour la reprendre.");
+    legend.append(p);
+  }
+  for (const sp of slots) {
+    const row = document.createElement("div"); row.className = "row";
+    const c = document.createElement("canvas"); c.width = Math.round(48 * d); c.height = Math.round(24 * d);
+    const g = c.getContext("2d"), m = SPRITE[sp].open, px = Math.max(1, Math.floor(22 * d / 18));
+    pixels(g, m, palOf(sp), Math.round(2 * d), c.height - m.length * px - Math.round(d), px);
+    const ip = Math.max(1, Math.floor(14 * d / 7));
+    pixels(g, ICON[sp], ICONCOL, Math.round(30 * d), Math.round((c.height - 7 * ip) / 2), ip);
+    const t = document.createElement("span");
+    const b = document.createElement("b"); b.textContent = tr(NAME[sp]);
+    t.append(b, document.createTextNode(" " + tr(NEED[sp])));
+    row.append(c, t); legend.append(row);
+  }
+  const n = document.createElement("div"); n.className = "note";
+  n.textContent = sleepLang.tr("Plants grow in the dug beds. Beside means sharing a side. Bushes are tall; lawn, paths and stones are low.",
+    "Les plantes poussent dans les planches bêchées. À côté veut dire par un côté. Les buissons sont hauts ; pelouse, allées et pierres sont basses.");
+  legend.append(n);
+  legend.classList.toggle("hidden", !showRules);
+}
+
+// ---------- rules check ----------
+let occ, met;                    // occ: per cell, the kind growing there; met: per plant, its need is met
+function check(fresh) {
+  occ = new Int8Array(L.w * L.h).fill(-1);
+  for (let i = 0; i < species.length; i++) if (pos[i] >= 0) occ[pos[i]] = species[i];
+  met = species.map((sp, i) => pos[i] >= 0 && needMet(L, occ, sp, pos[i]));
+  dirty = true;
+  if (fresh) saveBoard();
+  if (state === "play" && met.every(Boolean)) win();
+}
+function win() {
+  state = "won"; wonAt = performance.now(); selected = -1;
+  saved.set(level % TOTAL + 1);                           // progress is kept the moment the garden is planted
+  store.set("board", "");
+  tools.classList.add("gone");
+  // the written words, one after another, beside the plants they became
+  const used = new Set(), words = [];
+  for (let i = 0; i < 3; i++) {
+    if (!texts[i]) continue;
+    let k = i;
+    if (used.has(k)) k = species.findIndex((sp, j) => sp === species[i] && !used.has(j));
+    used.add(k); words.push([texts[i], k]);
+  }
+  const start = calm.matches ? 600 : 2400, step = 3200;
+  words.forEach(([t, k], j) => {
+    const el = document.createElement("div"); el.className = "lab"; el.textContent = t; el.dataset.k = k;
+    labels.append(el);
+    timers.push(setTimeout(() => { placeLabel(el); el.classList.add("on"); }, start + j * step));
+    timers.push(setTimeout(() => el.classList.remove("on"), start + j * step + 2500));
+  });
+  const doneAt = words.length ? start + (words.length - 1) * step + 1400 : (calm.matches ? 400 : 3000);
+  timers.push(setTimeout(() => {
+    if (state !== "won") return;
+    endBox.classList.remove("hidden");
+    nextBtn.focus({ preventScroll: true });
+  }, doneAt));
+}
+function placeLabel(el) {
+  const c = pos[+el.dataset.k]; if (c < 0) return;
+  const x = gx + (c % L.w + 0.5) * cs, y = gy + ((c / L.w) | 0) * cs;
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.left = Math.round(Math.min(W - w - 8, Math.max(8, x - w / 2))) + "px";
+  el.style.top = Math.round(Math.max(48, y - h - cs * 0.15)) + "px";
+}
+
+// ---------- moves ----------
+function move(i, to) {           // plant i to cell `to` (or -1: back to the tray); one undo step
+  if (pos[i] === to) return;
+  undoStack.push([i, pos[i]]); if (undoStack.length > 400) undoStack.shift();
+  pos[i] = to;
+  check(true);
+}
+function undo() {
+  if (state !== "play" || !undoStack.length) return;
+  const [i, from] = undoStack.pop();
+  if (from >= 0 && pos.includes(from)) return;
+  pos[i] = from;
+  check(true);
+}
+const waiting = sp => { for (let i = 0; i < species.length; i++) if (species[i] === sp && pos[i] < 0) return i; return -1; };
+const plantAt = c => pos.indexOf(c);
+const left = sp => species.reduce((n, s, i) => n + (s === sp && pos[i] < 0), 0);
+
+// ---------- layout ----------
+let W, H, dpr, cs, gx, gy, skyH, wallH, trayY, ts, trayX;
+function layout() {
+  W = innerWidth; H = innerHeight; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+  const lw = Math.min(W - 28, 420);
+  legend.style.width = lw + "px"; legend.style.left = Math.round((W - lw) / 2) + "px";
+  legend.classList.toggle("hidden", !showRules);
+  let legendH = showRules ? legend.offsetHeight : 0;
+  ts = Math.min(60, Math.max(48, Math.floor((W - 24) / Math.max(5, slots.length) - 8)));
+  const trayH = ts + 18, top = 44, toolsH = 58;
+  const fit = () => Math.floor(Math.min((W - 40) / L.w, (H - top - trayH - legendH - toolsH - 10) / (L.h + 1.05), 68));
+  cs = fit();
+  if (cs < 34 && showRules && !askedRules) { legend.classList.add("hidden"); legendH = 0; cs = fit(); }
+  cs = Math.max(24, cs);
+  skyH = Math.round(cs * 0.72); wallH = Math.round(cs * 0.33);
+  const used = top + skyH + wallH + cs * L.h + trayH + legendH + toolsH;
+  gx = Math.round((W - cs * L.w) / 2);
+  gy = Math.round(top + skyH + wallH + Math.max(0, (H - used) * 0.3));
+  trayY = gy + cs * L.h + 12;
+  const tw = slots.length * ts + (slots.length - 1) * 8;
+  trayX = Math.round((W - tw) / 2);
+  legend.style.top = (trayY + ts + 8) + "px";
+  const toolsTop = trayY + ts + 8 + legendH + (legendH ? 2 : 0);
+  const tlw = Math.max(cs * L.w, Math.min(W - 24, 300));
+  tools.style.left = Math.round((W - tlw) / 2 - 4) + "px"; tools.style.width = (tlw + 8) + "px"; tools.style.top = toolsTop + "px";
+  endBox.style.top = toolsTop + "px";
+  for (const el of labels.children) placeLabel(el);
+  dirty = true;
+}
+
+// ---------- drawing ----------
+function sprite(m, pal, cx, bottom, px, alpha) {   // a pixel picture centred on cx, standing on `bottom` (css px)
+  const w = m[0].length * px, x0 = Math.round(cx * dpr - w / 2), y0 = Math.round(bottom * dpr - m.length * px);
+  ctx.globalAlpha = alpha;
+  pixels(ctx, m, pal, x0, y0, px);
+  ctx.globalAlpha = 1;
+}
+function litCells() {
+  const lit = new Uint8Array(L.w * L.h);
+  for (let c = 0; c < L.w * L.h; c++) lit[c] = litAt(L, occ, c) ? 1 : 0;
+  return lit;
+}
+let stars = [];
+function draw(now) {
+  dirty = false;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, "#0b1129"); sky.addColorStop(0.5, NIGHT); sky.addColorStop(1, "#121a3a");
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  const size = cs * L.w, ph = cs * L.h;
+  // stars
+  seed = seedFor(level) ^ 0x2545f491;
+  ctx.fillStyle = "#c9d2f2";
+  for (let k = 0; k < 26; k++) {
+    const x = rnd() * W, y = 40 + rnd() * Math.max(20, gy - wallH - 46), s = rnd() < 0.2 ? 2 : 1;
+    ctx.globalAlpha = 0.35 + rnd() * 0.45; ctx.fillRect(Math.round(x), Math.round(y), s, s);
+  }
+  ctx.globalAlpha = 1;
+  // the moon, on its side of the plot
+  const mr = Math.max(9, cs * 0.3), my = gy - wallH - skyH * 0.5;
+  const mx = L.moonLeft ? Math.max(mr + 10, gx - cs * 0.1) : Math.min(W - mr - 10, gx + size + cs * 0.1);
+  const glow = ctx.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 3.2);
+  glow.addColorStop(0, "rgba(220,228,255,0.22)"); glow.addColorStop(1, "rgba(220,228,255,0)");
+  ctx.fillStyle = glow; ctx.fillRect(mx - mr * 3.2, my - mr * 3.2, mr * 6.4, mr * 6.4);
+  ctx.fillStyle = "#eef1ff"; ctx.beginPath(); ctx.arc(mx, my, mr, 0, 7); ctx.fill();
+  ctx.fillStyle = "#cfd6ee";
+  ctx.beginPath(); ctx.arc(mx - mr * 0.3, my - mr * 0.2, mr * 0.22, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(mx + mr * 0.32, my + mr * 0.28, mr * 0.15, 0, 7); ctx.fill();
+  // the stone wall along the top of the plot
+  const wy = gy - wallH;
+  ctx.fillStyle = "#4d5574"; ctx.fillRect(gx - 4, wy, size + 8, wallH);
+  const bw = cs / 2, bh = wallH / 2;
+  ctx.fillStyle = "#7a83a5";
+  for (let r = 0; r < 2; r++) for (let x = gx - 4 - (r ? bw / 2 : 0); x < gx + size + 4; x += bw) {
+    const x0 = Math.max(gx - 4, x + 1), x1 = Math.min(gx + size + 4, x + bw - 1);
+    if (x1 > x0) ctx.fillRect(x0, wy + r * bh + 1, x1 - x0, bh - 2);
+  }
+  ctx.fillStyle = "#98a1c2"; ctx.fillRect(gx - 4, wy, size + 8, 2);
+  // cells: moonlit ground is paler, ground in a tall thing's shadow is darker
+  const lit = litCells();
+  for (let c = 0; c < L.w * L.h; c++) {
+    const x = gx + (c % L.w) * cs, y = gy + ((c / L.w) | 0) * cs, k = L.cell[c];
+    if (k === PATH) {
+      ctx.fillStyle = "#59627f"; ctx.fillRect(x, y, cs, cs);
+      seed = c * 7919 + 13; ctx.fillStyle = "#79839f";
+      for (let j = 0; j < 7; j++) ctx.fillRect(Math.round(x + 3 + rnd() * (cs - 8)), Math.round(y + 3 + rnd() * (cs - 8)), 2, 2);
+      continue;
+    }
+    if (k === BED) {               // dug soil, a little darker at the rim
+      ctx.fillStyle = lit[c] ? "#564e86" : "#221d36"; ctx.fillRect(x, y, cs, cs);
+      seed = c * 7919 + 29; ctx.fillStyle = lit[c] ? "#685f9a" : "#2b2544";
+      for (let j = 0; j < 6; j++) ctx.fillRect(Math.round(x + 4 + rnd() * (cs - 10)), Math.round(y + 4 + rnd() * (cs - 10)), 2, 2);
+      ctx.strokeStyle = lit[c] ? "#383058" : "#16122a"; ctx.lineWidth = 2; ctx.strokeRect(x + 2, y + 2, cs - 4, cs - 4);
+      continue;
+    }
+    ctx.fillStyle = lit[c] ? "#2e5f5a" : "#13292c"; ctx.fillRect(x, y, cs, cs);   // lawn
+    seed = c * 7919 + 31; ctx.fillStyle = lit[c] ? "#3d7669" : "#1a3537";
+    for (let j = 0; j < 6; j++) { const tx = Math.round(x + 3 + rnd() * (cs - 8)), ty = Math.round(y + 4 + rnd() * (cs - 9)); ctx.fillRect(tx, ty, 1, 3); ctx.fillRect(tx + 2, ty + 1, 1, 2); }
+  }
+  // moonlight coming in at the moon's edge of each row
+  ctx.fillStyle = "rgba(223,230,255,0.75)";
+  for (let r = 0; r < L.h; r++) {
+    const y = gy + (r + 0.5) * cs, x = L.moonLeft ? gx - 9 : gx + size + 4;
+    ctx.fillRect(x, y - 1, 5, 2);
+  }
+  ctx.strokeStyle = "rgba(14,21,48,0.55)"; ctx.lineWidth = 1; ctx.beginPath();
+  for (let k = 1; k < L.w; k++) { ctx.moveTo(gx + k * cs + 0.5, gy); ctx.lineTo(gx + k * cs + 0.5, gy + ph); }
+  for (let k = 1; k < L.h; k++) { ctx.moveTo(gx, gy + k * cs + 0.5); ctx.lineTo(gx + size, gy + k * cs + 0.5); }
+  ctx.stroke();
+  // things in the plot, row by row so tall plants stand in front of the row behind
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const px = Math.max(1, Math.floor(cs * dpr * 0.82 / 12));
+  const t = state === "won" ? (now - wonAt) / 1000 : 0, n = species.length;
+  const stagger = n > 1 ? Math.min(0.5, 1.6 / (n - 1)) : 0;
+  const held = press && press.drag ? press.plant : -1;
+  for (let c = 0; c < L.w * L.h; c++) {
+    const cx = gx + (c % L.w + 0.5) * cs, bottom = gy + (((c / L.w) | 0) + 1) * cs - cs * 0.05;
+    const k = L.cell[c];
+    if (k === STONE) sprite(STONEPIX, STONECOL, cx, bottom + cs * 0.04, px, 1);
+    if (k === BUSH) sprite(BUSHPIX, BUSHCOL, cx, bottom, Math.max(1, Math.floor(cs * dpr * 0.95 / 12)), 1);
+    const i = plantAt(c);
+    if (i < 0 || i === held) continue;
+    const sp = species[i], pal = palOf(sp);
+    if (state === "won") {
+      const o = calm.matches ? 1 : Math.min(1, Math.max(0, (t - 0.3 - i * stagger) / 2.2));
+      const e = o * o * (3 - 2 * o);
+      if (e > 0) {                 // a soft silver glow as the flower opens
+        const g = ctx.createRadialGradient(cx * dpr, (bottom - cs * 0.55) * dpr, 0, cx * dpr, (bottom - cs * 0.55) * dpr, cs * dpr * 0.6);
+        g.addColorStop(0, "rgba(230,236,255," + (0.22 * e) + ")"); g.addColorStop(1, "rgba(230,236,255,0)");
+        ctx.fillStyle = g; ctx.fillRect((cx - cs * 0.6) * dpr, (bottom - cs * 1.15) * dpr, cs * 1.2 * dpr, cs * 1.2 * dpr);
+      }
+      if (e < 1) sprite(SPRITE[sp].bud, pal, cx, bottom, px, Math.min(1, 2 - 2 * e));   // the two overlap, so nothing looks dim midway
+      if (e > 0) sprite(SPRITE[sp].open, pal, cx, bottom, px, Math.min(1, 2 * e));
+      continue;
+    }
+    if (!met[i]) {                 // a calm outline: this plant's need is not met here yet
+      ctx.strokeStyle = UNMET; ctx.globalAlpha = 0.85; ctx.lineWidth = Math.max(2, Math.round(dpr * 1.5));
+      ctx.setLineDash([4 * dpr, 4 * dpr]);
+      const x = (gx + (c % L.w) * cs + 3) * dpr, y = (gy + ((c / L.w) | 0) * cs + 3) * dpr;
+      ctx.strokeRect(x, y, (cs - 6) * dpr, (cs - 6) * dpr);
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
+    sprite(SPRITE[sp].bud, pal, cx, bottom, px, 1);
+  }
+  // the tray: the plants waiting to be set out
+  if (state !== "won") {
+    const tpx = Math.max(1, Math.floor(ts * dpr * 0.62 / 18)), ipx = Math.max(1, Math.floor(ts * dpr * 0.2 / 7));
+    slots.forEach((sp, j) => {
+      const x = trayX + j * (ts + 8), y = trayY, n = left(sp);
+      ctx.globalAlpha = n ? 1 : 0.35;
+      ctx.fillStyle = "#18214a"; ctx.fillRect(x * dpr, y * dpr, ts * dpr, ts * dpr);
+      ctx.strokeStyle = selected === sp && n ? "#e6ebfa" : "#4c5b8e";
+      ctx.lineWidth = (selected === sp && n ? 2 : 1) * dpr;
+      ctx.strokeRect((x + 0.5) * dpr, (y + 0.5) * dpr, (ts - 1) * dpr, (ts - 1) * dpr);
+      ctx.globalAlpha = n ? 1 : 0.3;
+      sprite(SPRITE[sp].open, palOf(sp), x + ts * 0.42, y + ts - 5, tpx, n ? 1 : 0.3);
+      ctx.globalAlpha = n ? 1 : 0.3;
+      pixels(ctx, ICON[sp], ICONCOL, Math.round((x + ts - 4) * dpr - 7 * ipx), Math.round((y + 4) * dpr), ipx);
+      ctx.fillStyle = "#e6ebfa"; ctx.font = Math.round(12 * dpr) + "px ui-monospace, Menlo, Consolas, monospace";
+      ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+      ctx.fillText("×" + n, (x + ts - 4) * dpr, (y + ts - 5) * dpr);
+      ctx.globalAlpha = 1;
+    });
+  }
+  // a plant being carried
+  if (held >= 0) {
+    const sp = species[held];
+    sprite(SPRITE[sp].bud, palOf(sp), press.x, press.y + cs * 0.35, px, 0.9);
+  }
+}
+
+// ---------- input ----------
+let press = null;
+function cellAt(x, y) {
+  const cx = Math.floor((x - gx) / cs), cy = Math.floor((y - gy) / cs);
+  return cx >= 0 && cy >= 0 && cx < L.w && cy < L.h ? cy * L.w + cx : -1;
+}
+function slotAt(x, y) {
+  if (y < trayY || y > trayY + ts) return -1;
+  const j = Math.floor((x - trayX) / (ts + 8));
+  return j >= 0 && j < slots.length && x - trayX - j * (ts + 8) <= ts ? j : -1;
+}
+const canPlant = c => c >= 0 && L.cell[c] === BED && plantAt(c) < 0;
+cv.addEventListener("pointerdown", e => {
+  if (state !== "play" || press) return;
+  const x = e.clientX, y = e.clientY, c = cellAt(x, y), j = slotAt(x, y);
+  let plant = -1;
+  if (c >= 0) plant = plantAt(c);
+  else if (j >= 0) plant = waiting(slots[j]);
+  press = { id: e.pointerId, x, y, x0: x, y0: y, c, j, plant, drag: false };
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+});
+cv.addEventListener("pointermove", e => {
+  if (!press || e.pointerId !== press.id) return;
+  press.x = e.clientX; press.y = e.clientY;
+  if (!press.drag && press.plant >= 0 && Math.hypot(press.x - press.x0, press.y - press.y0) > 10) press.drag = true;
+  if (press.drag) dirty = true;
+});
+function release(e) {
+  if (!press || e.pointerId !== press.id) return;
+  const p = press; press = null; dirty = true;
+  if (state !== "play") return;
+  if (p.drag) {                    // dropped: on a free bed it grows there; anywhere else it goes back to the tray
+    const c = cellAt(p.x, p.y);
+    if (canPlant(c)) { move(p.plant, c); selected = -1; }
+    else if (slotAt(p.x, p.y) >= 0 || (c < 0 && pos[p.plant] >= 0)) move(p.plant, -1);
+    return;
+  }
+  if (p.j >= 0) {                  // a tap on the tray picks a kind of plant (or puts it down again)
+    const sp = slots[p.j];
+    selected = selected === sp || !left(sp) ? -1 : sp;
+    return;
+  }
+  if (p.c < 0) { selected = -1; return; }
+  const here = plantAt(p.c);
+  if (here >= 0) {                 // a tap on a plant lifts it back into the tray, ready to set out again
+    move(here, -1); selected = species[here];
+    return;
+  }
+  if (selected >= 0 && canPlant(p.c)) {
+    const i = waiting(selected);
+    if (i >= 0) move(i, p.c);
+    if (!left(selected)) selected = -1;
+  }
+}
+cv.addEventListener("pointerup", release);
+cv.addEventListener("pointercancel", e => { if (press && e.pointerId === press.id) { press = null; dirty = true; } });
+undoBtn.addEventListener("click", undo);
+rulesBtn.addEventListener("click", () => {
+  showRules = legend.classList.contains("hidden"); askedRules = showRules;
+  store.set("rules", showRules ? "1" : "0"); layout();
+});
+nextBtn.addEventListener("click", () => newLevel(level % TOTAL + 1));
+addEventListener("keydown", e => {
+  if (e.key === "Escape" && !pastPanel.classList.contains("hidden")) closePast();
+  if ((e.ctrlKey || e.metaKey) && e.key === "z" && state === "play") { e.preventDefault(); undo(); }
+});
+
+// ---------- loop: about 30 frames a second, and only while something changes ----------
+let last = 0;
+function frame(t) {
+  if (t - last >= 30) {
+    last = t;
+    if (dirty || (state === "won" && !calm.matches && t - wonAt < 6000)) draw(t);
+  }
+  requestAnimationFrame(frame);
+}
+addEventListener("resize", layout);
+calm.addEventListener && calm.addEventListener("change", () => { dirty = true; });
+
+newLevel(level);
+requestAnimationFrame(t => { last = t; frame(t); });
+
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}
+</script>
+</body>
+</html>
