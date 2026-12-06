@@ -58,6 +58,7 @@ Each `index.html`:
 - links `../../manifest.webmanifest` and `../../icon-192.png` in `<head>`, with `theme-color` set to the game's background colour;
 - shows a small `‹ all games` link to `../../` in the top-left corner, in the game's muted text colour, with a visible focus outline;
 - registers the shared service worker: `try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}`;
+- leaves the optional background music to the suite: the build adds `js/music.js` to every page. A game that plays its own sound calls `window.sleepMusic && sleepMusic.pause()` when its sound starts and `sleepMusic.resume()` when it stops;
 - loads nothing from the network itself: no CDNs, no web fonts, no external images. Images are drawn in code or embedded as data URIs. (The build adds the site's own Umami statistics script to every page; games don't add it themselves.)
 
 A game only touches files in its own folder.

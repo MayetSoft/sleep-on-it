@@ -30,34 +30,44 @@
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   .hero { margin: 0 -1.25rem; padding-top: 1.5rem; }
-  .hero canvas { display: block; width: 100%; }
+  .hero canvas { display: block; width: 100%; max-width: 38rem; margin: 0 auto; }
 
-  .intro { font-size: 1.2rem; line-height: 1.55; margin: 1.25rem 0 2.5rem; max-width: 30rem; }
+  .intro { font-size: 1.1rem; line-height: 1.5; margin: 1rem 0 1.75rem; max-width: 30rem; }
 
-  h2 { font-size: 1rem; font-weight: normal; font-style: italic; color: var(--muted); margin: 0 0 .5rem; }
-  .games { list-style: none; margin: 0 0 2.75rem; padding: 0; }
-  .game { display: grid; grid-template-columns: 4rem 1fr; gap: 0 1.1rem; padding: 1.25rem 0;
-    border-top: 1px solid #54402f; }
-  .game:last-child { border-bottom: 1px solid #54402f; }
-  .game img, .game svg { width: 4rem; height: 4rem; image-rendering: pixelated; border-radius: 3px; }
-  .game h3 { font-size: 1.35rem; font-weight: 600; margin: 0 0 .2rem; line-height: 1.25; }
-  .game p { margin: 0 0 .75rem; }
-  .game .soon { color: var(--muted); font-style: italic; margin: 0; }
-
-  .play { display: inline-block; font-family: var(--serif); font-size: 1rem; font-weight: 600;
-    color: var(--soil-deep); background: var(--lamp); text-decoration: none;
-    padding: .55rem 1.15rem; border-radius: 6px; }
-  .play:hover { background: #f6cf6a; }
+  h2 { font-size: 1rem; font-weight: normal; font-style: italic; color: var(--muted); margin: 0 0 .6rem; }
+  .games { list-style: none; margin: 0 0 2rem; padding: 0; display: grid; gap: .5rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .game a { display: flex; flex-direction: column; align-items: center; height: 100%; min-height: 44px;
+    padding: .75rem .35rem .65rem; border-radius: 8px; background: var(--soil-deep);
+    color: var(--text); text-decoration: none; text-align: center; }
+  .game a:hover { background: #241a12; }
+  .game a:hover h3 { color: var(--lamp); }
+  .game img { width: 3.5rem; height: 3.5rem; image-rendering: pixelated; border-radius: 3px; margin-bottom: .45rem; }
+  .game h3 { font-size: .9rem; font-weight: 600; line-height: 1.2; margin: 0; hyphens: auto; overflow-wrap: anywhere; }
+  .game p { display: none; }
+  @media (min-width: 40rem) {
+    .page { max-width: 46rem; }
+    .games { grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .65rem; }
+    .game a { align-items: flex-start; text-align: left; padding: .9rem .9rem .8rem; }
+    .game img { width: 3rem; height: 3rem; }
+    .game h3 { font-size: 1rem; margin-bottom: .25rem; overflow-wrap: normal; }
+    .game p { display: block; margin: 0; font-size: .8rem; line-height: 1.4; color: var(--muted); }
+  }
   a:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+
+  .settings { display: grid; gap: .6rem; margin: 0 0 2.5rem; }
+  .setting { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: 0; }
+  .setting > span:first-child { min-width: 9.5rem; }
+  .setting .hint { flex-basis: 100%; color: var(--muted); font-size: .85rem; margin: 0; }
+  .choice button { font: inherit; font-size: .9rem; color: var(--muted); background: none; border: 1px solid #54402f;
+    border-radius: 6px; padding: .45rem .9rem; min-height: 44px; min-width: 3.5rem; cursor: pointer; }
+  .choice button[aria-pressed="true"] { color: var(--soil-deep); background: var(--text); border-color: var(--text); }
+  .choice button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 
   .notes p { margin: 0 0 1rem; max-width: 32rem; }
   footer { color: var(--muted); font-size: .9rem; margin-top: 2.5rem; }
   footer a { color: var(--text); }
   footer p { margin: 0 0 .6rem; }
-  .langs button { font: inherit; font-size: .9rem; color: var(--muted); background: none; border: 1px solid #54402f;
-    border-radius: 6px; padding: .35rem .8rem; cursor: pointer; }
-  html[lang="en"] .langs button[lang="en"], html[lang="fr"] .langs button[lang="fr"] { color: var(--text); border-color: var(--muted); }
-  .langs button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 </style>
 </head>
 <body>
@@ -76,6 +86,17 @@
     </ul>
   </section>
 
+  <section class="settings" aria-labelledby="settings-title">
+    <h2 id="settings-title"><span class="en">Settings</span><span class="fr">Réglages</span></h2>
+    <p class="setting"><span><span class="en">Background music</span><span class="fr">Musique de fond</span></span>
+      <span class="choice"><button type="button" data-music="off" aria-pressed="true"><span class="en">off</span><span class="fr">non</span></button>
+      <button type="button" data-music="on" aria-pressed="false"><span class="en">on</span><span class="fr">oui</span></button></span>
+      <span class="hint"><span class="en">A slow, quiet tune made on your phone. It plays in every game and fades out after 30 minutes.</span><span class="fr">Un air lent et doux, créé par votre téléphone. Il joue dans tous les jeux et s'éteint en douceur au bout de 30 minutes.</span></span></p>
+    <p class="setting"><span><span class="en">Language</span><span class="fr">Langue</span></span>
+      <span class="choice"><button type="button" onclick="sleepLang.set('en')" lang="en">English</button>
+      <button type="button" onclick="sleepLang.set('fr')" lang="fr">Français</button></span></p>
+  </section>
+
   <section class="notes" aria-labelledby="notes-title">
     <h2 id="notes-title"><span class="en">How it plays</span><span class="fr">Comment ça marche</span></h2>
     <p><span class="en">Everything runs on your phone. Add the page to your home screen and it opens like an app, plays offline, and works in airplane mode.</span><span class="fr">Tout fonctionne sur votre téléphone. Ajoutez la page à l'écran d'accueil : elle s'ouvre comme une application, joue hors ligne et marche en mode avion.</span></p>
@@ -84,8 +105,8 @@
 
   <footer>
     <p><span class="en">Made by MayetSoft. The source code is on <a href="https://github.com/mayetsoft/sleep-on-it">GitHub</a>.</span><span class="fr">Fait par MayetSoft. Le code source est sur <a href="https://github.com/mayetsoft/sleep-on-it">GitHub</a>.</span></p>
+    <p><a href="research/index.html"><span class="en">The research behind the games</span><span class="fr">Les recherches derrière les jeux</span></a></p>
     <p><a href="legal/index.html"><span class="en">Legal notice and privacy</span><span class="fr">Mentions légales et vie privée</span></a></p>
-    <p class="langs"><button type="button" onclick="sleepLang.set('en')" lang="en">English</button> <button type="button" onclick="sleepLang.set('fr')" lang="fr">Français</button></p>
   </footer>
 </main>
 
@@ -120,7 +141,7 @@
 
   function layout() {
     const dpr = window.devicePixelRatio || 1;
-    W = cv.parentElement.clientWidth;
+    W = cv.clientWidth || cv.parentElement.clientWidth;
     u = Math.max(4, Math.floor((W - 32) / (cols + 2)));          // one letter-pixel
     H = u * (ROWS + 9);
     cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + "px";
@@ -206,6 +227,8 @@
     requestAnimationFrame(frame);
   })(last);
 })();
+
+document.querySelectorAll("button[lang]").forEach(b => b.setAttribute("aria-pressed", String(b.lang === sleepLang.code)));
 
 try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {}); } catch (e) {}
 </script>
