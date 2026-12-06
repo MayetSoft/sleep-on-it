@@ -594,7 +594,7 @@ function draw(now) {
   const drawPin = (c, d, kind) => {
     const b = bandOf(c), x = colX(c), y = rowY(b, d);
     const lt = glow.get(c), gl = lt ? Math.max(0, 1 - (now - lt) / 600) : 0;
-    if (gl > 0 && kind !== "dull") {
+    if (gl > 0 && kind !== "dull" && !calm.matches) {      // a short soft glow as the tooth plucks it
       ctx.fillStyle = "rgba(255,240,200," + (0.45 * gl).toFixed(3) + ")";
       ctx.beginPath(); ctx.arc(x, y, pinR * 2.1, 0, 7); ctx.fill();
     }
