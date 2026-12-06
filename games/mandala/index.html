@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#231c27">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Mandala</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #231c27; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
+    color: #efe4ee; background: #322836; border: 1px solid #76647a; border-radius: 6px;
+    min-width: 104px; height: 46px; padding: 0 14px; cursor: pointer; }
+  button:active { background: #2a212d; }
+  button:focus-visible, #home:focus-visible { outline: 2px solid #efe4ee; outline-offset: 3px; }
+  #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px; line-height: 28px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #b3a2b4; text-decoration: none; }
+  #lvl { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 12px; line-height: 28px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #b3a2b4; }
+  #panel { position: fixed; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  #pal, #end { display: flex; justify-content: center; gap: 10px; min-height: 50px; align-items: center; }
+  #pal button { min-width: 0; width: 50px; height: 50px; padding: 0; border-radius: 50%;
+    border: 2px solid transparent; box-shadow: inset 0 0 0 3px #231c27; display: grid; place-items: center; }
+  #pal button[aria-pressed="true"] { border-color: #f3ead9; }
+  #pal svg { width: 18px; height: 18px; }
+  #tools { display: flex; gap: 8px; }
+  #tools button { min-width: 0; height: 44px; padding: 0 12px; font-size: 13px; color: #c9b9c9;
+    background: none; border-color: transparent; }
+  #marks[aria-pressed="true"] { border-color: #76647a; }
+  #rules { margin: 0; width: min(92vw, 420px); text-align: center;
+    font: 13px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: #d6c8d4; }
+  #rules > span > span { display: block; text-wrap: balance; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+<div id="lvl"></div>
+<div id="panel">
+  <div id="pal"></div>
+  <div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
+  <div id="tools"><button id="rulesBtn"><span class="en">rules</span><span class="fr">règles</span></button><button id="marks" aria-pressed="false"><span class="en">marks</span><span class="fr">motifs</span></button></div>
+  <p id="rules" class="hidden"></p>
+</div>
+<script>
+"use strict";
+// ---------- core ----------
+// seeded random
+let seed = 0;
+function rnd() { // mulberry32
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+const pick = a => a[Math.floor(rnd() * a.length)];
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function seedFor(n) {            // a fixed scramble of a number
+  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+const bits = m => { let k = 0; for (; m; m &= m - 1) k++; return k; };
+const low = m => 31 - Math.clz32(m & -m);
+const mod = (a, b) => ((a % b) + b) % b;
+
+// The mandala, in units of its radius. Angles are in turns, 0 at the middle of the top sector.
+// A centre disc, then R rings. A "band" ring is a closed ring of regions that touch each other;
+// a "petal" ring is a ring of separate petals, each touching one region inside and one outside.
+// Each ring has k regions per sector, n sectors; region g spans [(g + s) / nk, (g + 1 + s) / nk].
+const RC = 0.17, EDGE = 0.93, MINARC = 0.2;
+const thick = R => (EDGE - RC) / R;
+
+function makeLayout(R, n, mirror) {
+  const t = thick(R), rings = [];
+  let prevPetal = false;
+  for (let r = 0; r < R; r++) {
+    const mid = RC + (r + 0.5) * t, most = Math.floor(2 * Math.PI * mid / MINARC / n);
+    const bandKs = [], petalKs = [];
+    for (let k = 2; k <= Math.min(5, most); k++) if (!mirror || k % 2 === 0) bandKs.push(k);
+    for (let k = 1; k <= Math.min(3, most); k++) petalKs.push(k);
+    const wantPetal = !prevPetal && petalKs.length && (!bandKs.length || rnd() < (r === 0 ? 0.45 : 0.3));
+    let style, ks;
+    if (wantPetal) { style = "petal"; ks = petalKs; }
+    else if (bandKs.length) { style = "band"; ks = bandKs; }
+    else return null;
+    const k = ks[Math.floor(Math.pow(rnd(), 0.6) * ks.length)];      // leans towards more regions
+    const s = !mirror ? 0 : style === "band" ? -0.5 : pick([0, -0.5]);
+    rings.push({ style, k, s, nk: n * k, edge: "flat" });
+    prevPetal = style === "petal";
+  }
+  for (let r = 0; r < R; r++) {    // the outer edge of a band ring is scalloped, unless petals sit on it
+    const g = rings[r];
+    if (g.style === "band" && !(rings[r + 1] && rings[r + 1].style === "petal"))
+      g.edge = pick(["round", "round", "point", "flat"]);
+  }
+  return { R, n, mirror, rings, t };
+}
+
+// the radius of the line on the outside of ring r, at angle u
+function edgeAt(L, r, u) {
+  if (r < 0) return RC;
+  const g = L.rings[r], base = RC + (r + 1) * L.t;
+  if (g.edge === "flat") return base;
+  const f = mod(u * g.nk - g.s, 1), a = L.t * 0.24;
+  return base + a * (g.edge === "round" ? Math.sin(Math.PI * f) : 1 - Math.abs(2 * f - 1));
+}
+
+// the regions, which regions touch, and which regions always share a colour (one "piece" per orbit)
+function makeGraph(L, P) {
+  const cells = [{ r: -1, g: 0, u0: 0, u1: 1, uc: 0 }], first = [];
+  for (let r = 0; r < L.R; r++) {
+    const g = L.rings[r]; first.push(cells.length);
+    for (let i = 0; i < g.nk; i++) cells.push({ r, g: i, u0: (i + g.s) / g.nk, u1: (i + 1 + g.s) / g.nk, uc: (i + 0.5 + g.s) / g.nk });
+  }
+  const idx = (r, i) => first[r] + mod(i, L.rings[r].nk);
+  // orbits under turning by one sector, and under the mirror (a line through u = 0)
+  const par = cells.map((_, i) => i);
+  const find = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+  const join = (a, b) => { a = find(a); b = find(b); if (a !== b) par[Math.max(a, b)] = Math.min(a, b); };
+  for (let r = 0; r < L.R; r++) {
+    const g = L.rings[r];
+    for (let i = 0; i < g.nk; i++) {
+      join(idx(r, i), idx(r, i + g.k));
+      if (L.mirror) join(idx(r, i), idx(r, -i - 1 - 2 * g.s));
+    }
+  }
+  // touching cells
+  const touch = [];
+  const within = (c, a0, a1) => { for (const sh of [-1, 0, 1]) if (c + sh >= a0 - 1e-9 && c + sh <= a1 + 1e-9) return true; return false; };
+  const overlap = (a, b) => { for (const sh of [-1, 0, 1]) if (Math.min(a.u1, b.u1 + sh) - Math.max(a.u0, b.u0 + sh) > 1e-9) return true; return false; };
+  for (let r = 0; r < L.R; r++) {
+    const g = L.rings[r];
+    for (let i = 0; i < g.nk; i++) {
+      const a = idx(r, i);
+      if (r === 0) touch.push([0, a]);
+      if (g.style === "band" && g.nk > 1) touch.push([a, idx(r, i + 1)]);
+      if (r + 1 < L.R) {
+        const h = L.rings[r + 1];
+        for (let j = 0; j < h.nk; j++) {
+          const b = idx(r + 1, j), A = cells[a], B = cells[b];
+          let yes;
+          if (g.style === "band" && h.style === "band") yes = overlap(A, B);
+          else if (h.style === "petal") yes = within(B.uc, A.u0, A.u1);
+          else yes = within(A.uc, B.u0, B.u1);
+          if (yes) touch.push([a, b]);
+        }
+      }
+    }
+  }
+  // pieces: one per orbit, numbered from the centre outwards; each has a home cell in the marked sector
+  const pieceOf = new Int16Array(cells.length).fill(-1), pieces = [];
+  const sector = L.mirror ? 1 / (4 * L.n) : 1 / (2 * L.n);
+  const dist = u => { const d = mod(u - sector, 1); return Math.min(d, 1 - d); };
+  for (let i = 0; i < cells.length; i++) {
+    const o = find(i);
+    if (pieceOf[o] < 0) { pieceOf[o] = pieces.length; pieces.push({ ring: cells[i].r, cells: [], home: i }); }
+    const p = pieces[pieceOf[o]]; pieceOf[i] = pieceOf[o]; p.cells.push(i);
+    if (i > 0 && dist(cells[i].uc) < dist(cells[p.home].uc) - 1e-9) p.home = i;
+  }
+  const V = pieces.length, nb = Array.from({ length: V }, () => new Set());
+  for (const [a, b] of touch) {
+    const x = pieceOf[a], y = pieceOf[b];
+    if (x === y) return null;     // a region would touch a copy of itself
+    nb[x].add(y); nb[y].add(x);
+  }
+  const ringPieces = [];
+  for (let r = 0; r < L.R; r++) ringPieces.push(pieces.map((p, v) => v).filter(v => pieces[v].ring === r));
+  return { L, P, cells, pieces, pieceOf, V, nb: nb.map(s => [...s]), ringPieces, counts: [], dots: [], givens: [] };
+}
+
+// a random colouring that keeps touching regions apart; rainbow rings hold every colour once
+function randomSolution(G, rainbow) {
+  const { V, P, nb } = G, col = new Int8Array(V).fill(-1);
+  const order = [...Array(V).keys()];
+  const sameRing = v => rainbow.includes(G.pieces[v].ring) ? G.ringPieces[G.pieces[v].ring] : null;
+  let steps = 0;
+  const go = i => {
+    if (i === V) return true;
+    if (++steps > 20000) return false;
+    const v = order[i], ring = sameRing(v);
+    for (const c of shuffle([...Array(P).keys()])) {
+      if (nb[v].some(w => col[w] === c)) continue;
+      if (ring && ring.some(w => w !== v && col[w] === c)) continue;
+      col[v] = c;
+      if (go(i + 1)) return true;
+    }
+    col[v] = -1;
+    return false;
+  };
+  return go(0) ? col : null;
+}
+
+// ---------- reasoning: what a patient player can work out ----------
+// tier 1: a region's last possible colour; a colour a count rule has used up (or still needs everywhere it can go);
+//         a dot region and the centre share what is left for both
+// tier 2: a colour that leads straight to a clash, by tier 1 alone, is ruled out
+function propagate(G, dom) {
+  const { V, nb, counts, dots } = G;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let v = 0; v < V; v++) {
+      if (!dom[v]) return false;
+      if (bits(dom[v]) !== 1) continue;
+      for (const w of nb[v]) if (dom[w] & dom[v]) { dom[w] &= ~dom[v]; changed = true; if (!dom[w]) return false; }
+    }
+    for (const d of dots) {
+      const m = dom[d] & dom[0];
+      if (!m) return false;
+      if (m !== dom[d] || m !== dom[0]) { dom[d] = dom[0] = m; changed = true; }
+    }
+    for (const rule of counts) {
+      const vs = G.ringPieces[rule.ring];
+      for (let c = 0; c < G.P; c++) {
+        const t = rule.n[c]; if (t < 0) continue;
+        const b = 1 << c; let fixed = 0, maybe = 0;
+        for (const v of vs) { if (dom[v] === b) fixed++; else if (dom[v] & b) maybe++; }
+        if (fixed > t || fixed + maybe < t) return false;
+        if (maybe && fixed === t) { for (const v of vs) if (dom[v] !== b && dom[v] & b) dom[v] &= ~b; changed = true; }
+        else if (maybe && fixed + maybe === t) { for (const v of vs) if (dom[v] & b) dom[v] = b; changed = true; }
+      }
+    }
+  }
+  return true;
+}
+function startDomains(G, givens, sol) {
+  const all = (1 << G.P) - 1, dom = new Uint8Array(G.V).fill(all);
+  for (const v of givens) dom[v] = 1 << sol[v];
+  return dom;
+}
+function solveLogic(G, givens, sol, maxTier) {
+  const dom = startDomains(G, givens, sol);
+  let top = 1;
+  if (!propagate(G, dom)) return { solved: false, top, dom };
+  while (dom.some(m => bits(m) > 1)) {
+    if (maxTier < 2) break;
+    let found = false;
+    for (let v = 0; v < G.V && !found; v++) {
+      if (bits(dom[v]) < 2) continue;
+      for (let m = dom[v]; m && !found; m &= m - 1) {
+        const c = m & -m, d = dom.slice(); d[v] = c;
+        if (!propagate(G, d)) { dom[v] &= ~c; found = true; }
+      }
+    }
+    if (!found) break;
+    top = 2;
+    if (!propagate(G, dom)) return { solved: false, top, dom };
+  }
+  return { solved: dom.every(m => bits(m) === 1), top, dom };
+}
+// counts the colourings that keep every rule, up to "limit"
+function countSolutions(G, givens, sol, limit) {
+  let found = 0;
+  const go = dom => {
+    if (!propagate(G, dom)) return;
+    let best = -1, bc = 99;
+    for (let v = 0; v < G.V; v++) { const k = bits(dom[v]); if (k > 1 && k < bc) { bc = k; best = v; } }
+    if (best < 0) { found++; return; }
+    for (let m = dom[best]; m && found < limit; m &= m - 1) { const d = dom.slice(); d[best] = m & -m; go(d); }
+  };
+  go(startDomains(G, givens, sol));
+  return found;
+}
+
+// ---------- levels ----------
+const TOTAL = 200;
+const hardFor = lv => lv >= 10 && lv % 5 === 0;     // every fifth level a slightly harder one
+function plan(lv) {
+  seed = seedFor(lv) ^ 0x2545f491;
+  const hard = hardFor(lv);
+  let P = lv <= 12 ? 3 : lv <= 50 ? (rnd() < 0.55 ? 3 : 4) : lv <= 120 ? (rnd() < 0.8 ? 4 : 3) : (rnd() < 0.55 ? 5 : 4);
+  let R = lv <= 5 ? 2 : lv <= 30 ? 3 : lv <= 70 ? (rnd() < 0.55 ? 3 : 4) : 4;
+  if (hard) { if (R < 4 && lv > 20) R++; else if (P < 5 && lv > 60) P++; }
+  const mirror = lv > 6 && P < 5 && rnd() < 0.3;
+  const ns = lv <= 3 ? [4] : lv <= 20 ? [4, 6] : [4, 6, 6, 8];
+  const counts = mirror || lv < 8 ? 0 : lv < 25 ? (rnd() < 0.6 ? 1 : 0) : P === 5 ? 2 : ri(1, 2);
+  const dots = lv < 4 ? 0 : ri(lv < 12 ? 1 : 0, lv < 40 ? 2 : 3);
+  const tier = (hard && lv >= 20) || lv > 100 ? 2 : 1;
+  const extra = lv <= 3 ? 2 : lv <= 12 ? 1 : 0;
+  // the share of regions given at the start: about half at first, about a quarter at the end
+  const share = Math.max(0.22, 0.5 - lv * 0.0016) - (hard ? 0.05 : 0);
+  const colours = shuffle([0, 1, 2, 3, 4]).slice(0, P).sort((a, b) => a - b);
+  return { P, R, mirror, ns, counts, dots, tier, extra, share, colours, hard };
+}
+
+function generate(lv) {
+  const pl = plan(lv), base = seedFor(lv);
+  let fallback = null;
+  for (let a = 0; a < 300; a++) {
+    seed = (base + Math.imul(a + 1, 0x9e3779b1)) | 0;
+    const L = makeLayout(pl.R, pick(pl.ns), pl.mirror);
+    if (!L) continue;
+    const G = makeGraph(L, pl.P);
+    if (!G || G.V > 22) continue;
+    // count rules on some rings with two or more regions per sector; some ask for every colour once
+    const able = G.ringPieces.map((vs, r) => r).filter(r => G.ringPieces[r].length >= 2);
+    const ruled = shuffle(able).slice(0, pl.counts);
+    const rainbow = ruled.filter(r => G.ringPieces[r].length === pl.P && rnd() < 0.6);
+    const sol = randomSolution(G, rainbow);
+    if (!sol) continue;
+    G.counts = ruled.map(r => {
+      const n = new Array(pl.P).fill(0);
+      for (const v of G.ringPieces[r]) n[sol[v]]++;
+      if (!rainbow.includes(r) && rnd() < 0.5) {      // only one or two of the colours are told
+        const shown = shuffle([...Array(pl.P).keys()].filter(c => n[c] > 0)).slice(0, ri(1, 2));
+        for (let c = 0; c < pl.P; c++) if (!shown.includes(c)) n[c] = -1;
+      }
+      return { ring: r, n };
+    });
+    const twins = [...Array(G.V).keys()].filter(v => v > 0 && sol[v] === sol[0]);
+    G.dots = shuffle(twins).slice(0, pl.dots).sort((x, y) => x - y);
+    // givens: add the most open region until reasoning finishes the picture, then take away what is not needed
+    const givens = [];
+    for (;;) {
+      const st = solveLogic(G, givens, sol, pl.tier);
+      if (st.solved) break;
+      let most = 0; for (let v = 0; v < G.V; v++) most = Math.max(most, bits(st.dom[v]));
+      givens.push(pick([...Array(G.V).keys()].filter(v => bits(st.dom[v]) === most)));
+    }
+    for (const v of shuffle(givens.slice())) {
+      const without = givens.filter(w => w !== v);
+      if (solveLogic(G, without, sol, pl.tier).solved) givens.splice(givens.indexOf(v), 1);
+    }
+    const free = shuffle([...Array(G.V).keys()].filter(v => !givens.includes(v)));
+    for (let e = 0; e < pl.extra && free.length > 3; e++) givens.push(free.pop());
+    const st = solveLogic(G, givens, sol, pl.tier);
+    if (!st.solved || countSolutions(G, givens, sol, 2) !== 1) continue;
+    G.givens = givens.sort((x, y) => x - y); G.sol = sol; G.colours = pl.colours; G.top = st.top; G.tries = a + 1; G.hard = pl.hard;
+    // the first puzzle close enough to the wished share of givens (and, on harder levels, needing the second kind
+    // of reasoning) wins; otherwise the closest one met so far
+    const miss = Math.max(0, givens.length / G.V - pl.share) + (pl.tier === 2 && st.top < 2 ? 0.1 : 0) + (G.V < 7 + pl.R ? 0.1 : 0);
+    if (miss <= 0.02) return G;
+    if (!fallback || miss < fallback.miss) { fallback = G; G.miss = miss; }
+  }
+  return fallback;
+}
+// ---------- end core ----------
+
+// ---------- look ----------
+const NIGHT = "#231c27";
+const EMPTY = "#3d3243";
+const INK = "rgba(28,20,30,0.78)";
+const IVORY = "#f6ecd6";
+const CLASH = "#ffcfb8";
+const JEWELS = ["#2fae9f", "#f0ad32", "#e67895", "#8189ec", "#97bb4f"];   // deep teal, saffron, rose, indigo, moss
+const NAMES = [["teal", "sarcelle"], ["saffron", "safran"], ["rose", "rose"], ["indigo", "indigo"], ["moss", "mousse"]];
+// a small sign for each colour: dot, two stripes, ring, cross, triangle
+function markPath(ctx, kind, x, y, s) {
+  ctx.beginPath();
+  if (kind === 0) { ctx.arc(x, y, s * 0.55, 0, 7); ctx.fill(); }
+  else if (kind === 1) { ctx.fillRect(x - s, y - s * 0.55, s * 2, s * 0.42); ctx.fillRect(x - s, y + s * 0.13, s * 2, s * 0.42); }
+  else if (kind === 2) { ctx.lineWidth = s * 0.38; ctx.arc(x, y, s * 0.72, 0, 7); ctx.stroke(); }
+  else if (kind === 3) { const w = s * 0.4; ctx.fillRect(x - s, y - w / 2, s * 2, w); ctx.fillRect(x - w / 2, y - s, w, s * 2); }
+  else { ctx.moveTo(x, y - s); ctx.lineTo(x + s * 0.95, y + s * 0.7); ctx.lineTo(x - s * 0.95, y + s * 0.7); ctx.closePath(); ctx.fill(); }
+}
+const MARK_SVG = [
+  '<circle cx="9" cy="9" r="4.5"/>',
+  '<rect x="1" y="4.5" width="16" height="3.4"/><rect x="1" y="10.1" width="16" height="3.4"/>',
+  '<circle cx="9" cy="9" r="5.6" fill="none" stroke="' + INK + '" stroke-width="3"/>',
+  '<rect x="1" y="7.4" width="16" height="3.2"/><rect x="7.4" y="1" width="3.2" height="16"/>',
+  '<path d="M9 1.5L16.5 15H1.5Z"/>',
+];
+
+// ---------- dom ----------
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const lvlLabel = document.getElementById("lvl");
+const panel = document.getElementById("panel");
+const palBox = document.getElementById("pal");
+const endBox = document.getElementById("end");
+const nextBtn = document.getElementById("next");
+const rulesBtn = document.getElementById("rulesBtn");
+const marksBtn = document.getElementById("marks");
+const rulesText = document.getElementById("rules");
+const toolsBox = document.getElementById("tools");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const tr = (en, fr) => sleepLang.tr(en, fr);
+
+// ---------- storage ----------
+const store = {
+  get(k) { try { return localStorage.getItem("mandala." + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem("mandala." + k, v); } catch (e) {} },
+};
+const saved = {
+  get() { return parseInt(store.get("level"), 10) || 1; },
+  set(n) { store.set("level", String(n)); },
+};
+let marksOn = store.get("marks") === "1";
+
+// ---------- rules text ----------
+const LINES = {
+  play: ["pick a colour, then tap a region: it repeats all round the mandala. tap it again with the same colour to clear it.",
+    "choisissez une couleur, puis touchez une zone : elle se répète tout autour du mandala. touchez-la de nouveau avec la même couleur pour l’effacer."],
+  touch: ["regions that touch never share a colour. a light rim marks the regions coloured from the start.",
+    "deux zones qui se touchent n’ont jamais la même couleur. un liseré clair borde les zones déjà colorées au départ."],
+  count: ["dots beside a small ring: how many regions of each colour that ring holds in one sector, the slice under the outer arc.",
+    "les points à côté d’un petit anneau disent combien de zones de chaque couleur cet anneau compte dans un secteur, la part sous l’arc extérieur."],
+  dot: ["a region with a pale dot has the colour of the centre.",
+    "une zone marquée d’un point clair a la couleur du centre."],
+  marks: ["marks: each colour also carries a small sign of its own.",
+    "motifs : chaque couleur porte aussi son petit signe."],
+};
+function kindsFor(G) {
+  const k = ["play", "touch"];
+  if (G.counts.length) k.push("count");
+  if (G.dots.length) k.push("dot");
+  k.push("marks");
+  return k;
+}
+function showRules(kinds) {
+  rulesText.innerHTML = "<span>" + kinds.map(k => "<span>" + tr(LINES[k][0], LINES[k][1]) + "</span>").join("") + "</span>";
+  rulesText.classList.remove("hidden");
+}
+
+// ---------- level state ----------
+let level = Math.min(TOTAL, Math.max(1, saved.get()));
+let ahead = null;                // the next level, built while the finished one turns
+let G, col, chosen = 0, state = "play", wonAt = 0, fades, clash, chipBad, focusRing = -1, dirty = true;
+
+function newLevel(lv) {
+  level = lv;
+  lvlLabel.textContent = lv + " / " + TOTAL;
+  G = ahead && ahead.lv === lv ? ahead.G : generate(lv);
+  ahead = null;
+  col = new Int8Array(G.V).fill(-1);
+  for (const v of G.givens) col[v] = G.sol[v];
+  try {
+    const b = JSON.parse(store.get("board"));
+    if (b && b.lv === lv && typeof b.a === "string" && b.a.length === G.V)
+      for (let v = 0; v < G.V; v++) if (!G.givens.includes(v)) col[v] = b.a[v] === "-" ? -1 : Math.min(G.P - 1, +b.a[v]);
+  } catch (e) {}
+  fades = new Array(G.V).fill(null);
+  state = "play"; wonAt = 0; focusRing = -1; chosen = 0;
+  buildPalette();
+  endBox.classList.add("hidden"); palBox.classList.remove("hidden"); toolsBox.classList.remove("hidden");
+  // a rule's line shows by itself the first time it comes up
+  const seen = (store.get("seen") || "").split(",").filter(Boolean), kinds = kindsFor(G);
+  const fresh = kinds.filter(k => k !== "marks" && !seen.includes(k));
+  if (fresh.length) { showRules(lv === 1 ? kinds.filter(k => k !== "marks") : fresh); store.set("seen", seen.concat(fresh).join(",")); }
+  else rulesText.classList.add("hidden");
+  layout();
+  check(false);
+}
+
+function buildPalette() {
+  palBox.innerHTML = "";
+  for (let c = 0; c < G.P; c++) {
+    const j = G.colours[c], b = document.createElement("button");
+    b.style.background = JEWELS[j];
+    b.setAttribute("aria-label", tr(NAMES[j][0], NAMES[j][1]));
+    b.setAttribute("aria-pressed", c === chosen ? "true" : "false");
+    b.innerHTML = '<svg viewBox="0 0 18 18" fill="' + INK + '" class="' + (marksOn ? "" : "hidden") + '">' + MARK_SVG[j] + "</svg>";
+    b.addEventListener("click", () => { chosen = c; for (const x of palBox.children) x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+    palBox.appendChild(b);
+  }
+}
+
+// ---------- rules check ----------
+function check(fresh) {
+  clash = new Uint8Array(G.V); chipBad = G.counts.map(() => false);
+  for (let v = 0; v < G.V; v++) {
+    if (col[v] < 0) continue;
+    for (const w of G.nb[v]) if (col[w] === col[v]) clash[v] = 1;
+  }
+  for (const d of G.dots) if (col[d] >= 0 && col[0] >= 0 && col[d] !== col[0]) clash[d] = clash[0] = 1;
+  G.counts.forEach((rule, i) => {
+    const vs = G.ringPieces[rule.ring], full = vs.every(v => col[v] >= 0);
+    for (let c = 0; c < G.P; c++) {
+      if (rule.n[c] < 0) continue;
+      const k = vs.filter(v => col[v] === c).length;
+      if (k > rule.n[c] || (full && k !== rule.n[c])) chipBad[i] = true;
+    }
+  });
+  dirty = true;
+  if (fresh) store.set("board", JSON.stringify({ lv: level, a: Array.from(col, c => c < 0 ? "-" : String(c)).join("") }));
+  if (state === "play" && col.every((c, v) => c === G.sol[v])) {
+    state = "won"; wonAt = performance.now(); focusRing = -1;
+    saved.set(level % TOTAL + 1);                      // progress is kept the moment the level is done
+    store.set("board", "");
+    setTimeout(() => { const lv = level % TOTAL + 1; if (state === "won" && !ahead) ahead = { lv, G: generate(lv) }; }, 700);
+    setTimeout(() => {
+      if (state !== "won") return;
+      palBox.classList.add("hidden"); toolsBox.classList.add("hidden"); rulesText.classList.add("hidden");
+      endBox.classList.remove("hidden"); layout(); nextBtn.focus({ preventScroll: true });
+    }, calm.matches ? 300 : 1500);
+  }
+}
+
+function tapPiece(v) {
+  if (state !== "play" || v < 0 || G.givens.includes(v)) return;
+  const from = col[v];
+  col[v] = col[v] === chosen ? -1 : chosen;
+  fades[v] = { from, at: performance.now() };
+  check(true);
+}
+
+// ---------- layout and shapes ----------
+let W, H, dpr, cx0, cy0, RM, paths, chips = [];
+function toXY(rho, u) { const a = -Math.PI / 2 + u * 2 * Math.PI; return [rho * RM * Math.cos(a), rho * RM * Math.sin(a)]; }
+function shapeOf(i) {
+  const L = G.L, c = G.cells[i], p = new Path2D();
+  if (c.r < 0) { p.arc(0, 0, RC * RM, 0, Math.PI * 2); return { p, x: 0, y: 0, s: RC * RM }; }
+  const g = L.rings[c.r];
+  const shift = L.mirror ? 1 / (4 * L.n) : 1 / (2 * L.n);    // turns, so the marked sector sits at the top
+  if (g.style === "band") {
+    const N = Math.max(6, Math.ceil((c.u1 - c.u0) * 160));
+    for (let j = 0; j <= N; j++) { const u = c.u0 + (c.u1 - c.u0) * j / N, [x, y] = toXY(edgeAt(L, c.r, u), u - shift); j ? p.lineTo(x, y) : p.moveTo(x, y); }
+    for (let j = N; j >= 0; j--) { const u = c.u0 + (c.u1 - c.u0) * j / N, [x, y] = toXY(edgeAt(L, c.r - 1, u), u - shift); p.lineTo(x, y); }
+    p.closePath();
+    const ri = edgeAt(L, c.r - 1, c.uc), ro = edgeAt(L, c.r, c.uc), [x, y] = toXY((ri + ro) / 2, c.uc - shift);
+    const s = Math.min((ro - ri) * RM, 2 * Math.PI * (ri + ro) / 2 * RM * (c.u1 - c.u0)) * 0.2;
+    return { p, x, y, s, rho: (ri + ro) / 2, u: c.uc - shift, ri, ro };
+  }
+  // a petal: its base rests on the ring inside, its tip on the ring outside
+  const ri = edgeAt(L, c.r - 1, c.uc), ro = edgeAt(L, c.r, c.uc), hw = (c.u1 - c.u0) * 0.43, N = 24, pts = [];
+  for (let j = 0; j <= N; j++) {
+    const v = j / N, rho = ri + (ro - ri) * v, w = hw * Math.pow(Math.sin(Math.PI * Math.pow(v, 0.85)), 0.8);
+    pts.push([rho, w]);
+  }
+  pts.forEach(([rho, w], j) => { const [x, y] = toXY(rho, c.uc - shift - w); j ? p.lineTo(x, y) : p.moveTo(x, y); });
+  for (let j = N; j >= 0; j--) { const [rho, w] = pts[j], [x, y] = toXY(rho, c.uc - shift + w); p.lineTo(x, y); }
+  p.closePath();
+  const rm = ri + (ro - ri) * 0.55, [x, y] = toXY(rm, c.uc - shift);
+  const s = Math.min((ro - ri) * RM * 0.5, 2 * Math.PI * rm * RM * hw * 1.6) * 0.32;
+  return { p, x, y, s, rho: rm, u: c.uc - shift, ri, ro };
+}
+
+function layout() {
+  W = innerWidth; H = innerHeight; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+  const top = 44, chipH = (G.counts.length || G.dots.length) ? 52 : 0, below = panel.offsetHeight;
+  const D = Math.max(220, Math.min(W - 16, H - top - 16 - chipH - below - 14, 620));
+  RM = D / 2 - 8;
+  cx0 = W / 2; cy0 = top + 8 + Math.max(0, (H - top - 16 - chipH - below - 14 - D) * 0.35) + D / 2;
+  paths = G.cells.map((_, i) => shapeOf(i));
+  // rule pictograms, in a row under the mandala
+  chips = [];
+  const items = G.counts.map((rule, i) => ({ kind: "count", i, rule, w: 40 + 13 * rule.n.reduce((a, b) => a + Math.max(0, b), 0) }));
+  if (G.dots.length) items.push({ kind: "dot", w: 78 });
+  const total = items.reduce((a, b) => a + b.w, 0) + 16 * Math.max(0, items.length - 1);
+  let x = (W - total) / 2; const y = cy0 + D / 2 + 6;
+  for (const it of items) { chips.push({ ...it, x, y, h: 40 }); x += it.w + 16; }
+  panel.style.top = (cy0 + D / 2 + 8 + chipH) + "px";
+  dirty = true;
+}
+
+// ---------- drawing ----------
+const TURN = 40000;               // once round, very slowly, when the picture is done
+const ease = t => t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+function fillOf(v, now) {
+  const c = col[v], to = c < 0 ? EMPTY : JEWELS[G.colours[c]], f = fades[v];
+  if (!f || calm.matches) return [to, null, 1];
+  const k = Math.min(1, (now - f.at) / 380);
+  if (k >= 1) { fades[v] = null; return [to, null, 1]; }
+  return [to, f.from < 0 ? EMPTY : JEWELS[G.colours[f.from]], k];
+}
+function draw(now) {
+  dirty = false;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = NIGHT; ctx.fillRect(0, 0, W, H);
+  const line = Math.max(2, RM * 0.014);
+  let spin = 0;
+  if (state === "won" && !calm.matches) spin = ease(Math.min(1, Math.max(0, (now - wonAt - 600) / TURN))) * Math.PI * 2;
+  ctx.save(); ctx.translate(cx0, cy0); ctx.rotate(spin);
+  // the sector being coloured: an arc just outside the mandala
+  if (state === "play") {
+    const half = (G.L.mirror ? 1 / (4 * G.L.n) : 1 / (2 * G.L.n)) * Math.PI * 2, r = RM * (EDGE + G.L.t * 0.24) + 7;
+    ctx.strokeStyle = "rgba(240,226,214,0.55)"; ctx.lineWidth = 2; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2 - half, -Math.PI / 2 + half); ctx.stroke();
+  }
+  for (let i = 0; i < G.cells.length; i++) {
+    const v = G.pieceOf[i], [to, from, k] = fillOf(v, now), P = paths[i].p;
+    if (from) { ctx.fillStyle = from; ctx.fill(P); ctx.globalAlpha = k; }
+    ctx.fillStyle = to; ctx.fill(P); ctx.globalAlpha = 1;
+    if (focusRing >= 0 && G.cells[i].r === focusRing) { ctx.fillStyle = "rgba(255,244,230,0.16)"; ctx.fill(P); }
+  }
+  ctx.strokeStyle = NIGHT; ctx.lineWidth = line; ctx.lineJoin = "round";
+  for (let i = 0; i < G.cells.length; i++) ctx.stroke(paths[i].p);
+  // a light rim inside the regions coloured from the start; a soft outline on regions that disagree
+  for (let i = 0; i < G.cells.length; i++) {
+    const v = G.pieceOf[i], given = G.givens.includes(v), bad = clash[v] && state === "play";
+    if (!given && !bad) continue;
+    ctx.save(); ctx.clip(paths[i].p);
+    if (given) { ctx.strokeStyle = "rgba(255,248,236,0.5)"; ctx.lineWidth = line + 3; ctx.stroke(paths[i].p); }
+    if (bad) { ctx.strokeStyle = CLASH; ctx.lineWidth = line + 6; ctx.stroke(paths[i].p); }
+    ctx.restore();
+    ctx.strokeStyle = NIGHT; ctx.lineWidth = line; ctx.stroke(paths[i].p);
+  }
+  // signs: the pale dots, and each colour's mark when asked for
+  for (let i = 0; i < G.cells.length; i++) {
+    const v = G.pieceOf[i], sh = paths[i], dotHere = (v === 0 && G.dots.length) || G.dots.includes(v), markHere = marksOn && col[v] >= 0;
+    let mx = sh.x, my = sh.y;
+    if (dotHere) {
+      let dx = sh.x, dy = sh.y;
+      if (markHere) {
+        if (v === 0) { dy = -sh.s * 0.45; my = sh.s * 0.42; }
+        else { [dx, dy] = toXY(sh.ri + (sh.ro - sh.ri) * 0.3, sh.u); [mx, my] = toXY(sh.ri + (sh.ro - sh.ri) * 0.68, sh.u); }
+      }
+      const r = Math.max(3, Math.min(5.5, RM * 0.022));
+      ctx.fillStyle = NIGHT; ctx.beginPath(); ctx.arc(dx, dy, r + 1.5, 0, 7); ctx.fill();
+      ctx.fillStyle = IVORY; ctx.beginPath(); ctx.arc(dx, dy, r, 0, 7); ctx.fill();
+    }
+    if (markHere) {
+      ctx.fillStyle = INK; ctx.strokeStyle = INK;
+      const s = Math.max(3, Math.min(8, (v === 0 ? RM * 0.04 : sh.s * (dotHere ? 0.75 : 1))));
+      markPath(ctx, G.colours[col[v]], mx, my, s);
+    }
+  }
+  ctx.restore();
+  drawChips();
+}
+function drawChips() {
+  for (let i = 0; i < chips.length; i++) {
+    const c = chips[i], cy = c.y + c.h / 2;
+    ctx.fillStyle = "#2d2431"; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(c.x, c.y, c.w, c.h, 8) : ctx.rect(c.x, c.y, c.w, c.h); ctx.fill();
+    if (c.kind === "count") {
+      if (chipBad[c.i] && state === "play") { ctx.strokeStyle = CLASH; ctx.lineWidth = 2; ctx.stroke(); }
+      else if (focusRing === c.rule.ring) { ctx.strokeStyle = "rgba(240,226,214,0.6)"; ctx.lineWidth = 1.5; ctx.stroke(); }
+      // a small mandala of circles with the ring in question drawn bright
+      const mx = c.x + 20, R = G.L.R;
+      for (let r = 0; r < R; r++) {
+        const a = 3.5 + (r + 0.5) * (12.5 / R);
+        ctx.strokeStyle = r === c.rule.ring ? "#f0e2d6" : "#6a5a6e"; ctx.lineWidth = r === c.rule.ring ? Math.max(2, 12.5 / R - 0.8) : 1;
+        ctx.beginPath(); ctx.arc(mx, cy, a, 0, 7); ctx.stroke();
+      }
+      ctx.fillStyle = "#6a5a6e"; ctx.beginPath(); ctx.arc(mx, cy, 2.5, 0, 7); ctx.fill();
+      let x = c.x + 40;
+      for (let k = 0; k < G.P; k++) for (let j = 0; j < c.rule.n[k]; j++) {
+        ctx.fillStyle = JEWELS[G.colours[k]]; ctx.beginPath(); ctx.arc(x + 4.5, cy, 5, 0, 7); ctx.fill();
+        if (marksOn) { ctx.fillStyle = INK; ctx.strokeStyle = INK; markPath(ctx, G.colours[k], x + 4.5, cy, 2.8); }
+        x += 13;
+      }
+    } else {
+      // the centre, "=", a petal: both with the pale dot
+      const x = c.x + 18;
+      ctx.fillStyle = EMPTY; ctx.beginPath(); ctx.arc(x, cy, 11, 0, 7); ctx.fill();
+      ctx.fillStyle = "#b3a2b4"; ctx.fillRect(x + 17, cy - 4, 10, 2.5); ctx.fillRect(x + 17, cy + 1.5, 10, 2.5);
+      const px = x + 44;
+      ctx.fillStyle = EMPTY; ctx.beginPath(); ctx.moveTo(px, cy + 13);
+      ctx.quadraticCurveTo(px + 13, cy, px, cy - 13); ctx.quadraticCurveTo(px - 13, cy, px, cy + 13); ctx.fill();
+      for (const dx of [x, px]) { ctx.fillStyle = IVORY; ctx.beginPath(); ctx.arc(dx, cy, 3.5, 0, 7); ctx.fill(); }
+    }
+  }
+}
+
+// ---------- input ----------
+function pieceAt(x, y) {
+  const dx = x - cx0, dy = y - cy0, rho = Math.hypot(dx, dy) / RM;
+  if (rho < RC) return 0;
+  const L = G.L, shift = L.mirror ? 1 / (4 * L.n) : 1 / (2 * L.n);
+  const u = mod(Math.atan2(dy, dx) / (2 * Math.PI) + 0.25 + shift, 1);
+  for (let r = 0; r < L.R; r++) {
+    const edge = edgeAt(L, r, u) + (r === L.R - 1 ? 0.07 : 0);
+    if (rho < edge) {
+      const g = L.rings[r], i = mod(Math.floor(u * g.nk - g.s), g.nk);
+      let cell = 1; for (let q = 0; q < r; q++) cell += L.rings[q].nk;
+      return G.pieceOf[cell + i];
+    }
+  }
+  return -1;
+}
+cv.addEventListener("pointerdown", e => {
+  if (state !== "play") return;
+  for (const c of chips) if (c.kind === "count" && e.clientX >= c.x - 4 && e.clientX <= c.x + c.w + 4 && e.clientY >= c.y - 4 && e.clientY <= c.y + c.h + 4) {
+    focusRing = focusRing === c.rule.ring ? -1 : c.rule.ring; dirty = true; return;
+  }
+  tapPiece(pieceAt(e.clientX, e.clientY));
+});
+nextBtn.addEventListener("click", () => newLevel(level % TOTAL + 1));
+rulesBtn.addEventListener("click", () => {
+  if (rulesText.classList.contains("hidden")) showRules(kindsFor(G)); else rulesText.classList.add("hidden");
+  layout();
+});
+marksBtn.addEventListener("click", () => {
+  marksOn = !marksOn; store.set("marks", marksOn ? "1" : "0");
+  marksBtn.setAttribute("aria-pressed", String(marksOn));
+  for (const s of palBox.querySelectorAll("svg")) s.classList.toggle("hidden", !marksOn);
+  dirty = true;
+});
+marksBtn.setAttribute("aria-pressed", String(marksOn));
+
+// ---------- loop: about 30 frames a second, and only while something changes ----------
+let last = 0;
+function frame(t) {
+  if (t - last >= 30) {
+    last = t;
+    const moving = (state === "won" && !calm.matches && t - wonAt < TURN + 1000) || fades.some(Boolean);
+    if (dirty || moving) draw(t);
+  }
+  requestAnimationFrame(frame);
+}
+addEventListener("resize", () => layout());
+calm.addEventListener && calm.addEventListener("change", () => { dirty = true; });
+
+newLevel(level);
+requestAnimationFrame(t => { last = t; frame(t); });
+
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}
+</script>
+</body>
+</html>
