@@ -32,6 +32,7 @@ tools/                 build, deploy and test helpers (kept off the server)
 lang.js                French / English helper shared by every page
 site.json              site settings (Umami website id)
 js/ct.js               Umami statistics script, served from this site
+js/music.js            optional background music, generated with WebAudio
 legal/index.html       legal notice and privacy page
 .github/workflows/     the deploy workflow
 games/<game>/
@@ -52,11 +53,15 @@ python3 -m http.server 8000 --directory _site
 
 Then open http://localhost:8000. Service workers need `localhost` or HTTPS.
 
-`tools/build.py` builds the deployable site into `_site/`: it fills the landing page's game list from each `games/<slug>/game.json` (title and description in English and French), lists every file in the service worker's offline cache, and adds the Umami statistics script to every page once `site.json` holds the website id.
+`tools/build.py` builds the deployable site into `_site/`: it fills the landing page's game list from each `games/<slug>/game.json` (title and description in English and French), lists every file in the service worker's offline cache, adds the background music script to every page, and adds the Umami statistics script to every page once `site.json` holds the website id.
 
 ## Languages
 
 Pages and games appear in French or English, following the browser's language preferences; the landing page has a switch, and the choice is remembered in the browser. The shared helper is `lang.js`; see `docs/CONVENTIONS.md`.
+
+## Background music
+
+`js/music.js` plays a slow, quiet tune generated in the browser (soft chords, a low note, a few bell notes in D major at about 54 beats a minute). It is off by default; the landing page's settings turn it on, and the choice is kept in `localStorage` under `sleep.music`. It starts with the first tap on each page, fades in, and fades out for good after 30 minutes of listening (counted across pages for the browser session). Games with their own sound call `sleepMusic.pause()` and `sleepMusic.resume()`.
 
 ## Statistics and legal notice
 

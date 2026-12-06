@@ -3,6 +3,7 @@
 - copies the site files (docs/, tools/, .github/, README.md, site.json and game.json files stay behind);
 - fills the landing page's game list from games/<slug>/game.json, in both languages;
 - fills the service worker's offline list with every file of the site, and sets its cache name;
+- adds the optional background music (js/music.js) to every page;
 - adds the Umami statistics script to every page when site.json has a website id.
 
 Usage:
@@ -58,17 +59,13 @@ def load_games():
 def game_list_html(games):
     items = []
     for g in games:
-        def both(field, wrap=lambda s: s):
-            return "".join(f'<span class="{l}">{wrap(html.escape(g[field][l]))}</span>' for l in LANGS)
-        play = f'<span class="en">Play {html.escape(g["title"]["en"])}</span><span class="fr">Jouer</span>'
-        items.append(f"""      <li class="game">
-        <img src="games/{g['slug']}/icon.png" alt="">
-        <div>
-          <h3>{both('title')}</h3>
-          <p>{both('text')}</p>
-          <a class="play" href="games/{g['slug']}/index.html">{play}</a>
-        </div>
-      </li>""")
+        def both(field):
+            return "".join(f'<span class="{l}">{html.escape(g[field][l])}</span>' for l in LANGS)
+        items.append(f"""      <li class="game"><a href="games/{g['slug']}/index.html">
+        <img src="games/{g['slug']}/icon.png" alt="" width="128" height="128">
+        <h3>{both('title')}</h3>
+        <p>{both('text')}</p>
+      </a></li>""")
     return "\n".join(items)
 
 
@@ -122,10 +119,13 @@ def main():
 
     tag = umami_tag(json.loads((ROOT / "site.json").read_text()))
     pages = sorted(OUT.rglob("*.html"))
-    if tag:
-        for page in pages:
-            t = page.read_text()
-            page.write_text(t.replace("</head>", tag + "</head>", 1))
+    for page in pages:
+        up = "../" * (len(page.relative_to(OUT).parts) - 1)
+        music = f'<script defer src="{up}js/music.js"></script>\n'
+        t = page.read_text()
+        if "</head>" not in t:
+            fail([f"{page.relative_to(OUT)} has no </head>"])
+        page.write_text(t.replace("</head>", music + tag + "</head>", 1))
 
     files = offline_files()
     sw = (OUT / "sw.js").read_text()
