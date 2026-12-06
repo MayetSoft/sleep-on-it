@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#3b2b1f">
+<meta name="description" content="The research behind Sleep on it: why a slow puzzle at bedtime, why the games stay plain, screen light, and the idea behind each game, with sources.">
+<title>Sleep on it · The research behind it / Les recherches derrière</title>
+<script src="../lang.js"></script>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icon-192.png">
+<link rel="apple-touch-icon" href="../icon-192.png">
+<style>
+  :root { --soil: #3b2b1f; --soil-deep: #2c2017; --rule: #54402f; --text: #eadcc8; --muted: #b9a28a; --lamp: #f2c14e;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
+  * { box-sizing: border-box; }
+  html { background: var(--soil); color: var(--text); font-family: var(--serif); font-size: 112.5%; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .page { max-width: 36rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+  a { color: var(--text); text-underline-offset: 2px; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  .back { font-size: .95rem; color: var(--muted); display: inline-block; padding: .6rem 0; }
+  h1 { font-size: 1.7rem; line-height: 1.2; margin: 1.25rem 0 1.25rem; font-weight: 600; }
+  h2 { font-size: 1.3rem; line-height: 1.3; margin: 2.75rem 0 .75rem; font-weight: 600; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+  h3 { font-size: 1.08rem; margin: 1.75rem 0 .35rem; font-weight: 600; }
+  h3 a { text-decoration: none; }
+  h3 a:hover { text-decoration: underline; }
+  p { margin: 0 0 .9rem; }
+  .lead { font-size: 1.1rem; line-height: 1.55; }
+  .ev { display: inline-block; font-size: .82rem; line-height: 1.35; color: var(--muted); font-style: italic;
+    border: 1px solid var(--rule); border-radius: 4px; padding: .05rem .4rem; margin: 0 .1rem; }
+  .cite { color: var(--muted); white-space: nowrap; }
+  .cite a { color: var(--muted); }
+  dl.kinds { margin: 0 0 1rem; }
+  dl.kinds dt { margin-top: .6rem; }
+  dl.kinds dt .ev { font-size: .9rem; }
+  dl.kinds dd { margin: .15rem 0 0 0; }
+  .refs { padding-left: 1.4rem; font-size: .92rem; line-height: 1.5; }
+  .refs li { margin: 0 0 .8rem; overflow-wrap: anywhere; }
+  .refs li:target { outline: 1px solid var(--muted); outline-offset: 4px; border-radius: 2px; }
+  .refs .note { color: var(--muted); }
+  .closing { background: var(--soil-deep); border-radius: 6px; padding: 1rem 1.1rem .2rem; margin-top: 1rem; }
+  .closing h2 { border-top: 0; margin-top: 0; padding-top: 0; }
+  .langs { margin: 0; }
+  .langs button { font: inherit; font-size: .9rem; color: var(--muted); background: none; border: 1px solid var(--rule);
+    border-radius: 6px; padding: .35rem .8rem; min-height: 44px; cursor: pointer; }
+  html[lang="en"] .langs button[lang="en"], html[lang="fr"] .langs button[lang="fr"] { color: var(--text); border-color: var(--muted); }
+  footer { color: var(--muted); font-size: .9rem; margin-top: 2.5rem; border-top: 1px solid var(--rule); padding-top: 1rem; }
+  footer p { margin: 0 0 .6rem; }
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="top">
+    <a class="back" href="../"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+    <p class="langs"><button type="button" onclick="sleepLang.set('en')" lang="en">English</button> <button type="button" onclick="sleepLang.set('fr')" lang="fr">Français</button></p>
+  </div>
+
+  <!-- English -->
+  <div class="en">
+    <h1>The research behind Sleep on it</h1>
+    <p class="lead">Sleep on it is a set of small, slow puzzles for the last minutes of the day. This page gathers the research that shaped them: why a gentle puzzle at bedtime, why the games stay plain, how they handle screen light, and the idea behind each game.</p>
+    <p>Each source comes with a short note on how strong it is. The games are a calm way to end the day; if sleep has become a real struggle, the note at the end of the page says where to find proper help.</p>
+
+    <h3>How strong is each piece of evidence?</h3>
+    <dl class="kinds">
+      <dt><span class="ev">randomised trial</span></dt>
+      <dd>People are put into groups by chance, so a difference between the groups points to the method itself. A trial with a few dozen people is an early sign; several larger trials make a firm result.</dd>
+      <dt><span class="ev">review</span></dt>
+      <dd>A study that gathers and weighs many earlier studies on one question.</dd>
+      <dt><span class="ev">pilot</span></dt>
+      <dd>A small first test, often a short one, sometimes with no comparison group.</dd>
+      <dt><span class="ev">correlational</span></dt>
+      <dd>A survey showing that two things go together. The cause could run either way, or come from something else.</dd>
+      <dt><span class="ev">expert guidance</span></dt>
+      <dd>A guideline or consensus written by a panel of specialists after weighing the evidence.</dd>
+      <dt><span class="ev">theory</span></dt>
+      <dd>A model that explains what researchers see and suggests what to test next.</dd>
+      <dt><span class="ev">design choice</span></dt>
+      <dd>A decision made for the game, reasoned from the ideas on this page, and untested as such.</dd>
+    </dl>
+
+    <h2>Why a slow puzzle at bedtime</h2>
+    <p>Many people who lie awake describe a busy mind: plans, worries, the day played back. Allison Harvey's cognitive model of insomnia describes this as a loop. Worry raises arousal and distress; the person starts watching for signs of poor sleep, finds them, and worries more. <span class="cite">(<a href="#harvey2002">Harvey, 2002</a>)</span> <span class="ev">theory, widely used in sleep psychology</span></p>
+    <p>One way out of the loop is to give attention something else to hold: interesting enough to fill the mind, calm enough to let it drift. In a one-night experiment, 41 people with insomnia were given one of three sets of instructions. Those taught to picture an engaging, pleasant scene in detail fell asleep sooner and had fewer unwanted thoughts than those given no instructions. The authors' explanation is that a specific, absorbing task takes up enough room in the mind to keep worries out. <span class="cite">(<a href="#harvey-payne2002">Harvey &amp; Payne, 2002</a>)</span> <span class="ev">randomised experiment, 41 people, one night</span></p>
+    <p>Two later studies point the same way. A one-session method that teaches students to steer the content of their thoughts before sleep, added to sleep advice, improved insomnia more after a month than sleep advice alone <span class="cite">(<a href="#gellis2013">Gellis et al., 2013</a>)</span> <span class="ev">randomised trial, 51 students</span>. In a week-long pilot, 41 students tried imagery distraction, a planned worry-writing exercise or a gratitude exercise; all three groups reported less worry and better sleep than in their baseline week, with no clear difference between the three <span class="cite">(<a href="#digdon2011">Digdon &amp; Koble, 2011</a>)</span> <span class="ev">small randomised pilot, no untreated group</span>.</p>
+    <p>The evidence has limits. In its 2006 review, the American Academy of Sleep Medicine judged imagery training too thinly studied to recommend as a treatment on its own <span class="cite">(<a href="#morgenthaler2006">Morgenthaler et al., 2006</a>)</span> <span class="ev">expert guidance</span>.</p>
+    <p><strong>Cognitive shuffling.</strong> The cognitive scientist Luc Beaudoin proposed “serial diverse imagining”: picturing a series of unrelated, ordinary things, one every few seconds (a teacup, a fern, a kite), much like the loose, drifting images the mind makes as sleep comes. His 2013 working paper sets out the theory <span class="cite">(<a href="#beaudoin2013">Beaudoin, 2013</a>)</span> <span class="ev">theory</span>. At the SLEEP 2016 meeting, he and colleagues presented a poster: 154 students with a busy mind at bedtime were assigned at random to exercises that included an app reading out random words to imagine, used in bed, and a standard structured worry-writing exercise done earlier in the evening. The groups reported less arousal before sleep and better sleep, and the app did about as well as the standard exercise <span class="cite">(<a href="#beaudoin2016">Beaudoin et al., 2016</a>)</span> <span class="ev">conference poster</span>. This is early evidence: a poster abstract, with no group left without any exercise, and the lead author co-owns a company that makes a sleep app built on the method. We found no full peer-reviewed trial of cognitive shuffling.</p>
+    <p>So the games aim for attention gently occupied: a small task with neutral, pleasant content that asks for a little thought and moves at your pace. <span class="ev">design choice</span></p>
+
+    <h2>Why no rewards, streaks, badges or ads</h2>
+    <p>Many phone games are built to be hard to put down. Rewards arrive at unpredictable moments, daily streaks break if you skip a day, badges and countdowns call you back. Montag and colleagues describe such features in popular apps and free-to-play games and link them to well-known psychological effects that lengthen use <span class="cite">(<a href="#montag2019">Montag et al., 2019</a>)</span> <span class="ev">analysis of app design</span>.</p>
+    <p>At bedtime, that pull works against sleep. Kroese and colleagues named “bedtime procrastination”: going to bed later than you meant to, with nothing stopping you. In a survey of 177 people, it went with getting too little sleep <span class="cite">(<a href="#kroese2014">Kroese et al., 2014</a>)</span> <span class="ev">correlational</span>. In a survey of 338 young adults, a typical gap of 39 minutes passed between getting into bed and trying to sleep; the longer that gap, the more likely they were to sleep poorly, and the gap went with media use before bed <span class="cite">(<a href="#exelmans2017">Exelmans &amp; Van den Bulck, 2017</a>)</span> <span class="ev">correlational</span>. A review of 67 studies in children and teenagers found screen time linked with later and shorter sleep in 90% of them, while noting that cause and effect were unconfirmed <span class="cite">(<a href="#hale2015">Hale &amp; Guan, 2015</a>)</span> <span class="ev">review of mostly correlational studies</span>.</p>
+    <p>So each level of Sleep on it has a natural end, then one plain button: <em>next</em>. The level number sits in a quiet corner, the game remembers where you stopped, and putting the phone down costs nothing. <span class="ev">design choice</span></p>
+
+    <h2>Screen light</h2>
+    <p>Bright light in the evening, especially its blue part, tells the body clock that it is still day. In a sleep-laboratory study, 12 young adults read for about four hours before bed on five evenings in a row, once on an iPad at full brightness and once from a printed book. After the tablet evenings they took about ten minutes longer to fall asleep, made less melatonin, felt less sleepy in the evening and less alert the next morning <span class="cite">(<a href="#chang2015">Chang et al., 2015</a>)</span> <span class="ev">randomised crossover study, 12 people</span>.</p>
+    <p>That is a long, bright dose. For a short session on a phone turned down low, the evidence is mixed. In 2024 an expert panel of the National Sleep Foundation reviewed the experimental studies: it agreed that screen use, and what people watch before sleep, harm sleep in children and teenagers, and it could not reach agreement that the light itself harms sleep, or on any effect in adults <span class="cite">(<a href="#hartstein2024">Hartstein et al., 2024</a>)</span> <span class="ev">expert guidance</span>.</p>
+    <p>The suite's choice: warm, clear palettes with good contrast, easy to read at a moderate brightness, so you can keep the screen comfortable without squinting or leaning closer. The colours stay steady for the whole session. The best habit is simple: a short session, brightness turned down to what feels comfortable, and the phone put away when your eyes grow heavy. <span class="ev">design choice</span></p>
+
+    <h2>The games, one by one</h2>
+    <p>Most games rest on the general ideas above: a light, absorbing task, neutral content, calm motion and a natural end. Where a game draws on a specific study, it is named; elsewhere the game is a design choice.</p>
+
+    <h3><a href="../games/ants/">Ants</a></h3>
+    <p>You choose colour boxes and send ants to carry a pixel picture home, one cube at a time. The idea is light sorting and slow watching: the picture fills at the ants' walking pace. <span class="ev">design choice</span></p>
+
+    <h3><a href="../games/opossums/">Opossums</a></h3>
+    <p>A logic puzzle on the classic Star Battle rules: one opossum in every row, column and coloured patch, none touching. Each level has exactly one answer, checked by a solver. The idea is a short chain of small, certain deductions that holds attention without hurry. <span class="ev">design choice</span></p>
+
+    <h3><a href="../games/garden/">Japanese garden</a></h3>
+    <p>You lay out stones, lanterns, pines and a pond on raked gravel, following a few gentle rules of harmony. Stephen Kaplan's attention restoration theory proposes that natural settings hold attention softly and let a tired mind rest <span class="cite">(<a href="#kaplan1995">Kaplan, 1995</a>)</span>. That theory was built on time spent in real nature; pictures of a garden in a bedtime game are untested. <span class="ev">theory, applied by analogy</span></p>
+
+    <h3><a href="../games/mowing/">Mowing</a></h3>
+    <p>You draw a route for a little mower; cut grass slowly grows back, so the whole lawn has to be fresh at the same moment. The idea is route planning with a slow, repeated motion. <span class="ev">design choice</span></p>
+
+    <h3><a href="../games/embers/">Embers</a></h3>
+    <p>You place a few sparks and watch Conway's Game of Life, a set of simple rules from 1970, spread them like glowing embers until they reach every ringed cell. The idea is a small prediction puzzle followed by quiet watching. <span class="ev">design choice</span></p>
+
+    <h3><a href="../games/ink/">Ink</a></h3>
+    <p>Drops of coloured ink fall into a tank, bloom and mix; you place each drop so the clouds settle into a dotted picture. The idea is soft, slow motion to watch, with a light puzzle about where colours meet. <span class="ev">design choice</span></p>
+
+    <h3><a href="../games/rain/">Rain on the window</a></h3>
+    <p>You draw wet streaks on a night window to gather raindrops into bigger drops, and guide a drop big enough into each ring on the sill. The idea is a familiar, calming picture and a gentle, physical puzzle. <span class="ev">design choice</span></p>
+
+    <h3><a href="../games/drifts/">Drifts</a></h3>
+    <p>Snow falls on a quiet valley and settles into drifts; you place a few wooden fences to steer it into every marked hollow. The idea is slow accumulation and a little planning. <span class="ev">design choice</span></p>
+
+    <h3><a href="../games/paint/">Watching paint dry</a></h3>
+    <p>You paint a mural one stencil at a time, finding the order in which the coats cover each other; each coat shines wet, then dries to matte. The title is a joke about boredom, and the slow drying is the point: a puzzle of order, then a pause. <span class="ev">design choice</span></p>
+
+    <h3><a href="../games/shuffle/">Shuffle</a></h3>
+    <p>Objects drift in one at a time, a teacup, a fern, a kite. You picture each one, then drop it into its box: soft or hard, natural or made by people, kitchen or garden. This is the suite's closest game to cognitive shuffling, a series of unrelated, ordinary things, each pictured for a moment; the sorting adds a light task to hold on to. <span class="ev">based on the theory and poster above; the game itself is untested</span></p>
+
+    <h3><a href="../games/tide/">Tide</a></h3>
+    <p>A small boat rises and falls six times a minute; you breathe in as it rises and out as it falls. A systematic review of 15 studies in healthy adults found that breathing slower than ten times a minute came with higher heart-rate variability and with feeling more relaxed and less anxious <span class="cite">(<a href="#zaccaro2018">Zaccaro et al., 2018</a>)</span>. The studies were small and varied, and none measured sleep. <span class="ev">review of small studies</span></p>
+
+    <h3><a href="../games/hues/">Hue shelf</a></h3>
+    <p>You swap books, jars and skeins of yarn until their colours run in one smooth gradient. The colours are computed in a perceptual colour space, so equal steps look equal. The idea is a quiet visual ordering task with no words and no numbers. <span class="ev">design choice</span></p>
+
+    <h3><a href="../games/stars/">Stargazing</a></h3>
+    <p>A night sky turns slowly overhead and you join its stars to trace the constellations, using real star positions from the Yale Bright Star and Hipparcos catalogues. The idea is a slow, open-ended search in a calm, dark picture. <span class="ev">design choice</span></p>
+
+    <h3><a href="../games/socks/">Odd socks</a></h3>
+    <p>A tumbled pile of clean socks waits on the bed; you find each pair among look-alikes, lifting the socks on top first, and fold them away. The idea is a small, homely chore with a tidy end. <span class="ev">design choice</span></p>
+
+    <h3><a href="../games/stitch/">Cross-stitch</a></h3>
+    <p>You stitch little pictures on linen, one cross at a time; later charts leave squares to work out from a fold or a few counts. The idea is the steady rhythm of handwork. <span class="ev">design choice</span></p>
+
+    <h3><a href="../games/lights/">Village lights</a></h3>
+    <p>A village at dusk: tapping a house switches its light and the lights of the houses joined to it by a lane, until every window is dark. The idea is a small logic puzzle whose finished state is a sleeping village. <span class="ev">design choice</span></p>
+
+    <h3>Tomorrow box</h3>
+    <p>Before sleep you write tomorrow's tasks on paper slips and pack them into a box. In a sleep laboratory, 57 young adults spent five minutes before bed writing either a to-do list for the coming days or a list of tasks they had already done. Those who wrote a to-do list fell asleep faster, and the more specific their list, the faster they fell asleep <span class="cite">(<a href="#scullin2018">Scullin et al., 2018</a>)</span>. Your slips stay on your device. <span class="ev">randomised trial, 57 people, one night</span></p>
+
+    <h3>Slow blocks</h3>
+    <p>A falling-blocks packing puzzle in which each piece waits until you drop it, with no timer. Playing Tetris soon after a distressing film reduced later flashbacks to it in a laboratory experiment <span class="cite">(<a href="#holmes2009">Holmes et al., 2009</a>)</span>, and in a small trial in an emergency department, people who played it within hours of a road accident had fewer intrusive memories in the following week <span class="cite">(<a href="#iyadurai2018">Iyadurai et al., 2018</a>)</span>. These studies are about intrusive memories after a shock, and they did not study sleep. The idea we borrow is narrower: a shape-fitting puzzle keeps the mind's eye busy with neutral pictures. <span class="ev">laboratory experiment and proof-of-concept trial, on memories rather than sleep</span></p>
+
+    <h3>Mandala</h3>
+    <p>A symmetric colouring puzzle: colouring one sector repeats it around the whole mandala, and a few small rules give each level a single solution. In a study of 84 students who had just done a short anxiety-raising task, colouring a mandala or a plaid pattern for twenty minutes lowered anxiety more than colouring freely on a blank page <span class="cite">(<a href="#curry2005">Curry &amp; Kasser, 2005</a>)</span>. A replication found the mandala helped more than both the plaid and the blank page <span class="cite">(<a href="#vandervennet2012">van der Vennet &amp; Serice, 2012</a>)</span>. Both are small studies with students, about anxiety rather than sleep. <span class="ev">small randomised experiments</span></p>
+
+    <h3>Three good things</h3>
+    <p>You write three good things from your day; each becomes a plant in a night garden, followed by a light placement puzzle. Writing down three good things each evening for a week raised happiness for months in an online randomised study <span class="cite">(<a href="#seligman2005">Seligman et al., 2005</a>)</span>; a later replication found similar gains with a comparison exercise that simply called positive, personal things to mind, which suggests the shared ingredient is turning attention towards the good <span class="cite">(<a href="#mongrain2012">Mongrain &amp; Anselmo-Matthews, 2012</a>)</span>. On sleep, a survey of 401 adults found that more grateful people slept better, a link that ran through more positive and fewer negative thoughts at bedtime <span class="cite">(<a href="#wood2009">Wood et al., 2009</a>)</span> <span class="ev">correlational</span>, and the gratitude group in the pilot above slept better than in their baseline week <span class="cite">(<a href="#digdon2011">Digdon &amp; Koble, 2011</a>)</span>. Your entries stay on your device. <span class="ev">randomised studies on mood; correlational and pilot evidence on sleep</span></p>
+
+    <h3>Stay awake</h3>
+    <p>The goal is to keep a candle lit until it burns down, by moving screens against slow draughts. This is a playful nod to paradoxical intention, a technique in which a person who lies awake stops trying to fall asleep and gently tries to stay awake instead, which takes away the effort and the worry about sleeping. In a trial with 34 people who had trouble falling asleep, two weeks of paradoxical intention reduced sleep effort and worry about sleep compared with a control group; the time to fall asleep, measured with a wrist sensor, did not change clearly <span class="cite">(<a href="#broomfield2003">Broomfield &amp; Espie, 2003</a>)</span> <span class="ev">small randomised trial</span>. The American Academy of Sleep Medicine recommended it for trouble falling asleep in 2006 <span class="cite">(<a href="#morgenthaler2006">Morgenthaler et al., 2006</a>)</span>; its current guideline, from 2021, makes no recommendation either way, because too few studies met its criteria, and still counts it among the options worth considering when cognitive behavioural therapy for insomnia (CBT-I, see the end of this page) is unavailable or unsuitable <span class="cite">(<a href="#edinger2021">Edinger et al., 2021</a>)</span> <span class="ev">expert guidance</span>.</p>
+
+    <h3>Music box and the background music</h3>
+    <p>In Music box you complete a slow lullaby by placing the missing pins on a music box cylinder, then listen to it play. The suite also offers an optional background tune, off until you switch it on. A Cochrane review of 13 randomised trials with 1,007 adults with insomnia found that listening to music for 25 to 60 minutes a day improved self-rated sleep quality (moderate-certainty evidence); the effect on how fast people fell asleep was less certain, and the three studies that measured sleep objectively found no clear change <span class="cite">(<a href="#jespersen2022">Jespersen et al., 2022</a>)</span> <span class="ev">review of randomised trials</span>. The music in the suite is slow, in the range of 60 to 80 beats a minute that music-for-sleep studies most often use; a recent review notes that this tempo, close to a resting heart rate, is a common choice and has not been tested against other tempos <span class="cite">(<a href="#pan2025">Pan &amp; Wang, 2025</a>)</span> <span class="ev">narrative review</span>.</p>
+  </div>
+
+  <!-- Français -->
+  <div class="fr">
+    <h1>Les recherches derrière Sleep on it</h1>
+    <p class="lead">Sleep on it réunit de petits casse-têtes lents pour les dernières minutes de la journée. Cette page rassemble les travaux qui les ont inspirés&nbsp;: pourquoi un casse-tête doux au coucher, pourquoi des jeux aussi sobres, comment ils traitent la lumière de l'écran, et l'idée derrière chaque jeu.</p>
+    <p>Chaque source est accompagnée d'une courte note sur sa solidité. Ces jeux sont une façon calme de finir la journée&nbsp;; si le sommeil est devenu un vrai combat, la note en bas de page indique où trouver une aide adaptée.</p>
+
+    <h3>Quelle est la solidité de chaque résultat&nbsp;?</h3>
+    <dl class="kinds">
+      <dt><span class="ev">essai randomisé</span></dt>
+      <dd>Les participants sont répartis en groupes par tirage au sort&nbsp;: une différence entre les groupes tient donc à la méthode elle-même. Un essai sur quelques dizaines de personnes est un premier signal&nbsp;; plusieurs essais plus larges donnent un résultat solide.</dd>
+      <dt><span class="ev">revue</span></dt>
+      <dd>Une étude qui rassemble et pèse de nombreuses études antérieures sur une même question.</dd>
+      <dt><span class="ev">étude pilote</span></dt>
+      <dd>Un premier essai à petite échelle, souvent court, parfois sans groupe de comparaison.</dd>
+      <dt><span class="ev">corrélation</span></dt>
+      <dd>Une enquête qui montre que deux choses vont ensemble. La cause peut aller dans un sens comme dans l'autre, ou venir d'ailleurs.</dd>
+      <dt><span class="ev">avis d'experts</span></dt>
+      <dd>Une recommandation ou un consensus rédigé par un groupe de spécialistes après examen des données.</dd>
+      <dt><span class="ev">théorie</span></dt>
+      <dd>Un modèle qui explique les observations et suggère quoi tester ensuite.</dd>
+      <dt><span class="ev">choix de conception</span></dt>
+      <dd>Une décision prise pour le jeu, raisonnée à partir des idées de cette page, sans test propre.</dd>
+    </dl>
+
+    <h2>Pourquoi un casse-tête lent au coucher</h2>
+    <p>Beaucoup de personnes qui n'arrivent pas à dormir décrivent un esprit en ébullition&nbsp;: projets, soucis, journée qui repasse en boucle. Le modèle cognitif de l'insomnie d'Allison Harvey décrit ce cercle&nbsp;: l'inquiétude fait monter l'éveil et la détresse, la personne guette alors les signes d'une mauvaise nuit, les trouve, et s'inquiète davantage. <span class="cite">(<a href="#harvey2002">Harvey, 2002</a>)</span> <span class="ev">théorie, très utilisée en psychologie du sommeil</span></p>
+    <p>Une façon de sortir du cercle consiste à donner à l'attention autre chose à tenir&nbsp;: assez intéressant pour occuper l'esprit, assez calme pour le laisser dériver. Lors d'une expérience d'une nuit, 41 personnes insomniaques ont reçu l'une de trois consignes. Celles à qui l'on avait appris à imaginer en détail une scène agréable et prenante se sont endormies plus vite, avec moins de pensées indésirables, que celles qui n'avaient reçu aucune consigne. Selon les autrices, une tâche précise et absorbante occupe assez de place dans l'esprit pour tenir les soucis à distance. <span class="cite">(<a href="#harvey-payne2002">Harvey &amp; Payne, 2002</a>)</span> <span class="ev">expérience randomisée, 41 personnes, une nuit</span></p>
+    <p>Deux études plus récentes vont dans le même sens. Une méthode en une séance, qui apprend à des étudiants à orienter le contenu de leurs pensées avant de dormir, a davantage réduit l'insomnie au bout d'un mois, ajoutée à des conseils d'hygiène du sommeil, que ces seuls conseils <span class="cite">(<a href="#gellis2013">Gellis et al., 2013</a>)</span> <span class="ev">essai randomisé, 51 étudiants</span>. Dans une étude pilote d'une semaine, 41 étudiants ont essayé la distraction par l'imagerie, un exercice d'écriture des soucis ou un exercice de gratitude&nbsp;; les trois groupes ont rapporté moins de soucis et un meilleur sommeil que pendant leur semaine de référence, sans différence nette entre eux <span class="cite">(<a href="#digdon2011">Digdon &amp; Koble, 2011</a>)</span> <span class="ev">petite étude pilote randomisée, sans groupe témoin</span>.</p>
+    <p>Ces résultats ont leurs limites. Dans son bilan de 2006, l'American Academy of Sleep Medicine jugeait l'entraînement à l'imagerie trop peu étudié pour le recommander comme traitement à part entière <span class="cite">(<a href="#morgenthaler2006">Morgenthaler et al., 2006</a>)</span> <span class="ev">avis d'experts</span>.</p>
+    <p><strong>Le mélange cognitif.</strong> Le chercheur en sciences cognitives Luc Beaudoin a proposé l'«&nbsp;imagination en série diversifiée&nbsp;» (<i lang="en">serial diverse imagining</i>, souvent appelée <i lang="en">cognitive shuffle</i>)&nbsp;: se représenter une suite d'objets ordinaires sans rapport entre eux, un toutes les quelques secondes (une tasse, une fougère, un cerf-volant), un peu comme les images vagues et décousues qui viennent à l'endormissement. Son document de travail de 2013 en expose la théorie <span class="cite">(<a href="#beaudoin2013">Beaudoin, 2013</a>)</span> <span class="ev">théorie</span>. Au congrès SLEEP 2016, lui et ses collègues ont présenté un poster&nbsp;: 154 étudiants à l'esprit agité au coucher ont été répartis au hasard entre plusieurs exercices, dont une application utilisée au lit, qui énonce des mots au hasard à imaginer, et un exercice classique d'écriture structurée des soucis, fait plus tôt dans la soirée. Les groupes ont rapporté moins d'agitation avant de dormir et un meilleur sommeil, et l'application a fait à peu près jeu égal avec l'exercice classique <span class="cite">(<a href="#beaudoin2016">Beaudoin et al., 2016</a>)</span> <span class="ev">poster de congrès</span>. Ce sont des indices précoces&nbsp;: un résumé de poster, aucun groupe laissé sans exercice, et l'auteur principal est coactionnaire d'une société qui vend une application de sommeil fondée sur la méthode. Nous n'avons trouvé aucun essai complet publié dans une revue à comité de lecture.</p>
+    <p>Les jeux visent donc une attention doucement occupée&nbsp;: une petite tâche au contenu neutre et agréable, qui demande un peu de réflexion et avance à votre rythme. <span class="ev">choix de conception</span></p>
+
+    <h2>Pourquoi ni récompenses, ni séries, ni badges, ni publicité</h2>
+    <p>Beaucoup de jeux pour téléphone sont conçus pour qu'on ait du mal à les lâcher. Les récompenses tombent à des moments imprévisibles, les séries quotidiennes se brisent si l'on saute un jour, badges et comptes à rebours rappellent le joueur. Montag et ses collègues décrivent ces mécanismes dans des applications et des jeux gratuits très populaires, et les relient à des effets psychologiques connus qui allongent le temps d'utilisation <span class="cite">(<a href="#montag2019">Montag et al., 2019</a>)</span> <span class="ev">analyse de la conception des applications</span>.</p>
+    <p>Au coucher, cette attraction joue contre le sommeil. Kroese et ses collègues ont nommé la «&nbsp;procrastination du coucher&nbsp;»&nbsp;: se coucher plus tard que prévu alors que rien ne nous en empêche. Dans une enquête auprès de 177 personnes, elle allait de pair avec un manque de sommeil <span class="cite">(<a href="#kroese2014">Kroese et al., 2014</a>)</span> <span class="ev">corrélation</span>. Dans une enquête auprès de 338 jeunes adultes, il s'écoulait en général 39 minutes entre le moment de se mettre au lit et celui d'essayer de dormir&nbsp;; plus cet écart était long, plus le sommeil risquait d'être mauvais, et cet écart allait de pair avec l'usage des écrans avant le coucher <span class="cite">(<a href="#exelmans2017">Exelmans &amp; Van den Bulck, 2017</a>)</span> <span class="ev">corrélation</span>. Une revue de 67 études chez les enfants et les adolescents a trouvé un lien entre temps d'écran et sommeil plus tardif et plus court dans 90&nbsp;% d'entre elles, tout en notant que le lien de cause à effet restait à établir <span class="cite">(<a href="#hale2015">Hale &amp; Guan, 2015</a>)</span> <span class="ev">revue d'études surtout corrélationnelles</span>.</p>
+    <p>Chaque niveau de Sleep on it a donc une fin naturelle, puis un seul bouton tout simple&nbsp;: <em>suivant</em>. Le numéro du niveau reste discret dans un coin, le jeu se souvient de l'endroit où vous vous êtes arrêté, et poser le téléphone ne coûte rien. <span class="ev">choix de conception</span></p>
+
+    <h2>La lumière de l'écran</h2>
+    <p>Une lumière vive le soir, surtout sa part bleue, signale à l'horloge interne qu'il fait encore jour. Dans une étude en laboratoire du sommeil, 12 jeunes adultes ont lu environ quatre heures avant de se coucher, cinq soirs de suite, une fois sur un iPad à luminosité maximale et une fois dans un livre imprimé. Après les soirées sur tablette, ils mettaient une dizaine de minutes de plus à s'endormir, sécrétaient moins de mélatonine, se sentaient moins somnolents le soir et moins alertes le lendemain matin <span class="cite">(<a href="#chang2015">Chang et al., 2015</a>)</span> <span class="ev">étude croisée randomisée, 12 personnes</span>.</p>
+    <p>C'est une dose longue et forte. Pour une courte partie sur un téléphone à faible luminosité, les données sont partagées. En 2024, un groupe d'experts de la National Sleep Foundation a passé en revue les études expérimentales&nbsp;: il s'est accordé sur le fait que l'usage des écrans, et ce que l'on regarde avant de dormir, nuisent au sommeil des enfants et des adolescents, mais n'a pas pu conclure que la lumière elle-même nuit au sommeil, ni se prononcer sur les adultes <span class="cite">(<a href="#hartstein2024">Hartstein et al., 2024</a>)</span> <span class="ev">avis d'experts</span>.</p>
+    <p>Le choix des jeux&nbsp;: des palettes chaudes et claires, bien contrastées, lisibles à luminosité modérée, pour garder un écran confortable sans plisser les yeux ni s'en approcher. Les couleurs restent les mêmes tout au long de la partie. La meilleure habitude est simple&nbsp;: une partie courte, la luminosité baissée jusqu'à ce qu'elle soit confortable, et le téléphone posé quand les paupières s'alourdissent. <span class="ev">choix de conception</span></p>
+
+    <h2>Les jeux, un par un</h2>
+    <p>La plupart des jeux reposent sur les idées générales ci-dessus&nbsp;: une tâche légère et absorbante, un contenu neutre, des mouvements calmes et une fin naturelle. Quand un jeu s'appuie sur une étude précise, elle est citée&nbsp;; sinon, il s'agit d'un choix de conception.</p>
+
+    <h3><a href="../games/ants/">Fourmis</a></h3>
+    <p>Vous choisissez des boîtes de couleur et envoyez des fourmis rapporter une image en pixels, un cube à la fois. L'idée&nbsp;: un tri léger et une observation lente, l'image se remplit au pas des fourmis. <span class="ev">choix de conception</span></p>
+
+    <h3><a href="../games/opossums/">Opossums</a></h3>
+    <p>Un casse-tête logique sur les règles classiques du Star Battle&nbsp;: un opossum par ligne, par colonne et par zone colorée, sans que deux se touchent. Chaque niveau a une seule solution, vérifiée par un solveur. L'idée&nbsp;: une courte suite de petites déductions sûres, qui retient l'attention sans presser. <span class="ev">choix de conception</span></p>
+
+    <h3><a href="../games/garden/">Jardin japonais</a></h3>
+    <p>Vous disposez pierres, lanternes, pins et bassin sur le gravier ratissé, en suivant quelques règles douces d'harmonie. La théorie de la restauration de l'attention de Stephen Kaplan propose que les milieux naturels retiennent l'attention en douceur et laissent un esprit fatigué se reposer <span class="cite">(<a href="#kaplan1995">Kaplan, 1995</a>)</span>. Cette théorie s'appuie sur le temps passé dans une vraie nature&nbsp;; l'image d'un jardin dans un jeu du soir n'a pas été testée. <span class="ev">théorie, appliquée par analogie</span></p>
+
+    <h3><a href="../games/mowing/">Tonte</a></h3>
+    <p>Vous tracez le chemin d'une petite tondeuse&nbsp;; l'herbe coupée repousse doucement, si bien que toute la pelouse doit être fraîche au même moment. L'idée&nbsp;: planifier un trajet, au rythme d'un geste lent et répété. <span class="ev">choix de conception</span></p>
+
+    <h3><a href="../games/embers/">Braises</a></h3>
+    <p>Vous placez quelques étincelles et regardez le Jeu de la vie de Conway, un ensemble de règles simples imaginé en 1970, les propager comme des braises jusqu'à chaque case cerclée. L'idée&nbsp;: un petit casse-tête de prévision, puis une observation tranquille. <span class="ev">choix de conception</span></p>
+
+    <h3><a href="../games/ink/">Encre</a></h3>
+    <p>Des gouttes d'encre colorée tombent dans un bassin, s'épanouissent et se mêlent&nbsp;; vous placez chaque goutte pour que les nuages dessinent une image en pointillés. L'idée&nbsp;: un mouvement doux et lent à regarder, avec un petit casse-tête sur la rencontre des couleurs. <span class="ev">choix de conception</span></p>
+
+    <h3><a href="../games/rain/">Pluie sur la vitre</a></h3>
+    <p>Vous tracez des traînées humides sur une vitre de nuit pour rassembler les gouttes, et guidez une goutte assez grosse jusqu'à chaque anneau du rebord. L'idée&nbsp;: une image familière et apaisante, et un casse-tête doux et concret. <span class="ev">choix de conception</span></p>
+
+    <h3><a href="../games/drifts/">Congères</a></h3>
+    <p>La neige tombe sur une vallée tranquille et forme des congères&nbsp;; vous placez quelques barrières en bois pour la guider jusqu'à chaque creux marqué. L'idée&nbsp;: une accumulation lente et un peu d'anticipation. <span class="ev">choix de conception</span></p>
+
+    <h3><a href="../games/paint/">Regarder la peinture sécher</a></h3>
+    <p>Vous peignez une fresque un pochoir à la fois, en trouvant l'ordre dans lequel les couches se recouvrent&nbsp;; chaque couche brille, humide, puis sèche jusqu'au mat. Le titre est un clin d'œil à l'ennui, et ce séchage lent est justement le but&nbsp;: un casse-tête d'ordre, puis une pause. <span class="ev">choix de conception</span></p>
+
+    <h3><a href="../games/shuffle/">Pêle-mêle</a></h3>
+    <p>Des objets arrivent un à un, une tasse, une fougère, un cerf-volant. Vous imaginez chacun, puis le déposez dans sa boîte&nbsp;: doux ou dur, naturel ou fabriqué, cuisine ou jardin. C'est le jeu le plus proche du mélange cognitif&nbsp;: une suite d'objets ordinaires sans rapport entre eux, chacun imaginé un instant&nbsp;; le tri ajoute une tâche légère à laquelle se raccrocher. <span class="ev">fondé sur la théorie et le poster ci-dessus&nbsp;; le jeu lui-même n'a pas été testé</span></p>
+
+    <h3><a href="../games/tide/">Marée</a></h3>
+    <p>Une petite barque monte et descend six fois par minute&nbsp;; vous inspirez quand elle monte et expirez quand elle descend. Une revue systématique de 15 études chez des adultes en bonne santé a trouvé qu'une respiration plus lente que dix cycles par minute s'accompagnait d'une plus grande variabilité du rythme cardiaque, et d'une sensation de détente et de moindre anxiété <span class="cite">(<a href="#zaccaro2018">Zaccaro et al., 2018</a>)</span>. Ces études étaient petites et variées, et aucune ne mesurait le sommeil. <span class="ev">revue de petites études</span></p>
+
+    <h3><a href="../games/hues/">Étagère de couleurs</a></h3>
+    <p>Vous échangez livres, bocaux et pelotes de laine jusqu'à ce que leurs couleurs forment un dégradé régulier. Les couleurs sont calculées dans un espace perceptuel, où des écarts égaux paraissent égaux. L'idée&nbsp;: une tâche visuelle tranquille, sans mots ni chiffres. <span class="ev">choix de conception</span></p>
+
+    <h3><a href="../games/stars/">Les étoiles</a></h3>
+    <p>Un ciel de nuit tourne doucement et vous reliez ses étoiles pour tracer les constellations, à partir des positions réelles des catalogues Yale Bright Star et Hipparcos. L'idée&nbsp;: une recherche lente et ouverte dans une image sombre et calme. <span class="ev">choix de conception</span></p>
+
+    <h3><a href="../games/socks/">Chaussettes orphelines</a></h3>
+    <p>Un tas de chaussettes propres attend sur le lit&nbsp;; vous retrouvez chaque paire parmi des chaussettes presque pareilles, en soulevant d'abord celles du dessus, et vous les rangez pliées. L'idée&nbsp;: une petite tâche domestique qui se termine dans l'ordre. <span class="ev">choix de conception</span></p>
+
+    <h3><a href="../games/stitch/">Point de croix</a></h3>
+    <p>Vous brodez de petits motifs sur du lin, une croix après l'autre&nbsp;; plus loin, certaines cases se devinent grâce à une symétrie ou à quelques nombres. L'idée&nbsp;: le rythme régulier du travail manuel. <span class="ev">choix de conception</span></p>
+
+    <h3><a href="../games/lights/">Le village s'endort</a></h3>
+    <p>Un village au crépuscule&nbsp;: toucher une maison bascule sa lumière et celles des maisons reliées par un chemin, jusqu'à ce que toutes les fenêtres soient éteintes. L'idée&nbsp;: un petit casse-tête logique dont la solution est un village endormi. <span class="ev">choix de conception</span></p>
+
+    <h3>La boîte à demain</h3>
+    <p>Avant de dormir, vous écrivez les tâches du lendemain sur des papiers et les rangez dans une boîte. Dans un laboratoire du sommeil, 57 jeunes adultes ont passé cinq minutes avant le coucher à écrire soit une liste de choses à faire les jours suivants, soit une liste de tâches déjà accomplies. Ceux qui avaient écrit une liste de choses à faire se sont endormis plus vite, et d'autant plus vite que leur liste était précise <span class="cite">(<a href="#scullin2018">Scullin et al., 2018</a>)</span>. Vos papiers restent sur votre appareil. <span class="ev">essai randomisé, 57 personnes, une nuit</span></p>
+
+    <h3>Blocs lents</h3>
+    <p>Un casse-tête d'empilement de blocs où chaque pièce attend que vous la lâchiez, sans minuterie. Lors d'une expérience en laboratoire, jouer à Tetris peu après un film éprouvant a réduit, les jours suivants, les images du film qui revenaient malgré soi <span class="cite">(<a href="#holmes2009">Holmes et al., 2009</a>)</span>, et dans un petit essai aux urgences, des personnes qui y avaient joué dans les heures suivant un accident de la route ont eu moins de souvenirs intrusifs la semaine suivante <span class="cite">(<a href="#iyadurai2018">Iyadurai et al., 2018</a>)</span>. Ces études portent sur les souvenirs intrusifs après un choc, et n'ont pas étudié le sommeil. L'idée que nous en retenons est plus modeste&nbsp;: un casse-tête de formes occupe l'œil intérieur avec des images neutres. <span class="ev">expérience en laboratoire et essai préliminaire, sur la mémoire plutôt que le sommeil</span></p>
+
+    <h3>Mandala</h3>
+    <p>Un casse-tête de coloriage symétrique&nbsp;: colorier un secteur le répète sur tout le mandala, et quelques petites règles donnent à chaque niveau une seule solution. Dans une étude auprès de 84 étudiants qui venaient de faire une courte tâche anxiogène, colorier un mandala ou un motif écossais pendant vingt minutes a davantage réduit l'anxiété que colorier librement une page blanche <span class="cite">(<a href="#curry2005">Curry &amp; Kasser, 2005</a>)</span>. Une réplication a trouvé le mandala plus efficace que le motif écossais et que la page blanche <span class="cite">(<a href="#vandervennet2012">van der Vennet &amp; Serice, 2012</a>)</span>. Ce sont deux petites études menées auprès d'étudiants, sur l'anxiété et non sur le sommeil. <span class="ev">petites expériences randomisées</span></p>
+
+    <h3>Trois belles choses</h3>
+    <p>Vous écrivez trois belles choses de votre journée&nbsp;; chacune devient une plante dans un jardin de nuit, suivie d'un petit casse-tête de placement. Noter chaque soir pendant une semaine trois choses qui se sont bien passées a augmenté le sentiment de bonheur pendant plusieurs mois dans une étude randomisée en ligne <span class="cite">(<a href="#seligman2005">Seligman et al., 2005</a>)</span>&nbsp;; une réplication a trouvé des gains semblables avec un exercice de comparaison qui consistait simplement à se remémorer des choses positives et personnelles, ce qui suggère que l'ingrédient commun est de tourner son attention vers ce qui va bien <span class="cite">(<a href="#mongrain2012">Mongrain &amp; Anselmo-Matthews, 2012</a>)</span>. Côté sommeil, une enquête auprès de 401 adultes a trouvé que les personnes plus reconnaissantes dormaient mieux, un lien qui passait par des pensées plus positives et moins négatives au coucher <span class="cite">(<a href="#wood2009">Wood et al., 2009</a>)</span> <span class="ev">corrélation</span>, et le groupe «&nbsp;gratitude&nbsp;» de l'étude pilote citée plus haut dormait mieux que pendant sa semaine de référence <span class="cite">(<a href="#digdon2011">Digdon &amp; Koble, 2011</a>)</span>. Vos notes restent sur votre appareil. <span class="ev">études randomisées sur l'humeur&nbsp;; corrélation et étude pilote sur le sommeil</span></p>
+
+    <h3>Rester éveillé</h3>
+    <p>Le but est de garder une bougie allumée jusqu'à ce qu'elle se consume, en déplaçant des paravents contre de lents courants d'air. C'est un clin d'œil à l'intention paradoxale, une technique où la personne qui n'arrive pas à dormir cesse de chercher le sommeil et essaie doucement de rester éveillée, ce qui retire l'effort et l'inquiétude liés au sommeil. Dans un essai auprès de 34 personnes ayant du mal à s'endormir, deux semaines d'intention paradoxale ont réduit l'effort pour dormir et l'inquiétude liée au sommeil par rapport à un groupe témoin&nbsp;; le temps d'endormissement, mesuré par un capteur au poignet, n'a pas changé nettement <span class="cite">(<a href="#broomfield2003">Broomfield &amp; Espie, 2003</a>)</span> <span class="ev">petit essai randomisé</span>. L'American Academy of Sleep Medicine la recommandait en 2006 pour les difficultés d'endormissement <span class="cite">(<a href="#morgenthaler2006">Morgenthaler et al., 2006</a>)</span>&nbsp;; sa recommandation actuelle, de 2021, ne se prononce ni pour ni contre, faute d'un nombre suffisant d'études répondant à ses critères, et la compte parmi les options à envisager quand la thérapie cognitivo-comportementale de l'insomnie (TCC-I, voir en bas de page) n'est pas accessible ou pas adaptée <span class="cite">(<a href="#edinger2021">Edinger et al., 2021</a>)</span> <span class="ev">avis d'experts</span>.</p>
+
+    <h3>Boîte à musique et musique de fond</h3>
+    <p>Dans Boîte à musique, vous complétez une berceuse lente en plaçant les picots manquants sur le cylindre, puis vous l'écoutez jouer. Les jeux proposent aussi une musique de fond facultative, éteinte tant que vous ne l'allumez pas. Une revue Cochrane de 13 essais randomisés portant sur 1&nbsp;007 adultes insomniaques a trouvé qu'écouter de la musique 25 à 60 minutes par jour améliorait la qualité du sommeil ressentie (niveau de preuve modéré)&nbsp;; l'effet sur la rapidité d'endormissement était moins sûr, et les trois études qui mesuraient le sommeil de façon objective n'ont pas trouvé de changement net <span class="cite">(<a href="#jespersen2022">Jespersen et al., 2022</a>)</span> <span class="ev">revue d'essais randomisés</span>. La musique des jeux est lente, entre 60 et 80 battements par minute, le tempo le plus fréquent dans les études sur la musique et le sommeil&nbsp;; une revue récente souligne que ce tempo, proche du rythme cardiaque au repos, est un choix courant qui n'a pas été comparé à d'autres <span class="cite">(<a href="#pan2025">Pan &amp; Wang, 2025</a>)</span> <span class="ev">revue narrative</span>.</p>
+  </div>
+
+  <section aria-labelledby="sources-title">
+    <h2 id="sources-title"><span class="en">Sources</span><span class="fr">Sources</span></h2>
+    <p><span class="en">Each reference was checked against its publisher's record. Links go to the DOI or the publisher's page.</span><span class="fr">Chaque référence a été vérifiée auprès de la notice de l'éditeur. Les liens mènent au DOI ou à la page de l'éditeur.</span></p>
+    <ol class="refs">
+      <li id="beaudoin2013">Beaudoin, L. P. (2013). The possibility of super-somnolent mentation: A new information-processing approach to sleep-onset acceleration and insomnia exemplified by serial diverse imagining. Working paper, Simon Fraser University. <a href="https://summit.sfu.ca/item/12143">summit.sfu.ca/item/12143</a> <span class="note"><span class="en">(theory)</span><span class="fr">(théorie)</span></span></li>
+      <li id="beaudoin2016">Beaudoin, L. P., Digdon, N., O'Neill, K., &amp; Rachor, G. (2016). Serial diverse imagining task: A new remedy for excessive cognitive pre-sleep arousal. Poster, SLEEP 2016, Denver. <a href="https://summit.sfu.ca/item/16196">summit.sfu.ca/item/16196</a> <span class="note"><span class="en">(conference poster and abstract)</span><span class="fr">(poster et résumé de congrès)</span></span></li>
+      <li id="broomfield2003">Broomfield, N. M., &amp; Espie, C. A. (2003). Initial insomnia and paradoxical intention: An experimental investigation of putative mechanisms using subjective and actigraphic measurement of sleep. <i>Behavioural and Cognitive Psychotherapy</i>, 31(3), 313–324. <a href="https://doi.org/10.1017/S1352465803003060">doi:10.1017/S1352465803003060</a></li>
+      <li id="chang2015">Chang, A.-M., Aeschbach, D., Duffy, J. F., &amp; Czeisler, C. A. (2015). Evening use of light-emitting eReaders negatively affects sleep, circadian timing, and next-morning alertness. <i>Proceedings of the National Academy of Sciences</i>, 112(4), 1232–1237. <a href="https://doi.org/10.1073/pnas.1418490112">doi:10.1073/pnas.1418490112</a></li>
+      <li id="curry2005">Curry, N. A., &amp; Kasser, T. (2005). Can coloring mandalas reduce anxiety? <i>Art Therapy</i>, 22(2), 81–85. <a href="https://doi.org/10.1080/07421656.2005.10129441">doi:10.1080/07421656.2005.10129441</a></li>
+      <li id="digdon2011">Digdon, N., &amp; Koble, A. (2011). Effects of constructive worry, imagery distraction, and gratitude interventions on sleep quality: A pilot trial. <i>Applied Psychology: Health and Well-Being</i>, 3(2), 193–206. <a href="https://doi.org/10.1111/j.1758-0854.2011.01049.x">doi:10.1111/j.1758-0854.2011.01049.x</a></li>
+      <li id="edinger2021">Edinger, J. D., Arnedt, J. T., Bertisch, S. M., Carney, C. E., Harrington, J. J., Lichstein, K. L., Sateia, M. J., Troxel, W. M., Zhou, E. S., Kazmi, U., Heald, J. L., &amp; Martin, J. L. (2021). Behavioral and psychological treatments for chronic insomnia disorder in adults: An American Academy of Sleep Medicine clinical practice guideline. <i>Journal of Clinical Sleep Medicine</i>, 17(2), 255–262. <a href="https://doi.org/10.5664/jcsm.8986">doi:10.5664/jcsm.8986</a></li>
+      <li id="exelmans2017">Exelmans, L., &amp; Van den Bulck, J. (2017). Bedtime, shuteye time and electronic media: Sleep displacement is a two-step process. <i>Journal of Sleep Research</i>, 26(3), 364–370. <a href="https://doi.org/10.1111/jsr.12510">doi:10.1111/jsr.12510</a></li>
+      <li id="gellis2013">Gellis, L. A., Arigo, D., &amp; Elliott, J. C. (2013). Cognitive refocusing treatment for insomnia: A randomized controlled trial in university students. <i>Behavior Therapy</i>, 44(1), 100–110. <a href="https://doi.org/10.1016/j.beth.2012.07.004">doi:10.1016/j.beth.2012.07.004</a></li>
+      <li id="hale2015">Hale, L., &amp; Guan, S. (2015). Screen time and sleep among school-aged children and adolescents: A systematic literature review. <i>Sleep Medicine Reviews</i>, 21, 50–58. <a href="https://doi.org/10.1016/j.smrv.2014.07.007">doi:10.1016/j.smrv.2014.07.007</a></li>
+      <li id="hartstein2024">Hartstein, L. E., Mathew, G. M., Reichenberger, D. A., Rodriguez, I., Allen, N., Chang, A.-M., Chaput, J.-P., Christakis, D. A., Garrison, M., Gooley, J. J., Koos, J. A., Van Den Bulck, J., Woods, H., Zeitzer, J. M., Dzierzewski, J. M., &amp; Hale, L. (2024). The impact of screen use on sleep health across the lifespan: A National Sleep Foundation consensus statement. <i>Sleep Health</i>, 10(4), 373–384. <a href="https://doi.org/10.1016/j.sleh.2024.05.001">doi:10.1016/j.sleh.2024.05.001</a></li>
+      <li id="harvey2002">Harvey, A. G. (2002). A cognitive model of insomnia. <i>Behaviour Research and Therapy</i>, 40(8), 869–893. <a href="https://doi.org/10.1016/S0005-7967(01)00061-4">doi:10.1016/S0005-7967(01)00061-4</a></li>
+      <li id="harvey-payne2002">Harvey, A. G., &amp; Payne, S. (2002). The management of unwanted pre-sleep thoughts in insomnia: Distraction with imagery versus general distraction. <i>Behaviour Research and Therapy</i>, 40(3), 267–277. <a href="https://doi.org/10.1016/S0005-7967(01)00012-2">doi:10.1016/S0005-7967(01)00012-2</a></li>
+      <li id="holmes2009">Holmes, E. A., James, E. L., Coode-Bate, T., &amp; Deeprose, C. (2009). Can playing the computer game “Tetris” reduce the build-up of flashbacks for trauma? A proposal from cognitive science. <i>PLoS ONE</i>, 4(1), e4153. <a href="https://doi.org/10.1371/journal.pone.0004153">doi:10.1371/journal.pone.0004153</a></li>
+      <li id="iyadurai2018">Iyadurai, L., Blackwell, S. E., Meiser-Stedman, R., Watson, P. C., Bonsall, M. B., Geddes, J. R., Nobre, A. C., &amp; Holmes, E. A. (2018). Preventing intrusive memories after trauma via a brief intervention involving Tetris computer game play in the emergency department: A proof-of-concept randomized controlled trial. <i>Molecular Psychiatry</i>, 23(3), 674–682. <a href="https://doi.org/10.1038/mp.2017.23">doi:10.1038/mp.2017.23</a></li>
+      <li id="jespersen2022">Jespersen, K. V., Pando-Naude, V., Koenig, J., Jennum, P., &amp; Vuust, P. (2022). Listening to music for insomnia in adults. <i>Cochrane Database of Systematic Reviews</i>, 2022(8), CD010459. <a href="https://doi.org/10.1002/14651858.CD010459.pub3">doi:10.1002/14651858.CD010459.pub3</a></li>
+      <li id="kaplan1995">Kaplan, S. (1995). The restorative benefits of nature: Toward an integrative framework. <i>Journal of Environmental Psychology</i>, 15(3), 169–182. <a href="https://doi.org/10.1016/0272-4944(95)90001-2">doi:10.1016/0272-4944(95)90001-2</a></li>
+      <li id="kroese2014">Kroese, F. M., De Ridder, D. T. D., Evers, C., &amp; Adriaanse, M. A. (2014). Bedtime procrastination: Introducing a new area of procrastination. <i>Frontiers in Psychology</i>, 5, 611. <a href="https://doi.org/10.3389/fpsyg.2014.00611">doi:10.3389/fpsyg.2014.00611</a></li>
+      <li id="mongrain2012">Mongrain, M., &amp; Anselmo-Matthews, T. (2012). Do positive psychology exercises work? A replication of Seligman et al. (2005). <i>Journal of Clinical Psychology</i>, 68(4), 382–389. <a href="https://doi.org/10.1002/jclp.21839">doi:10.1002/jclp.21839</a></li>
+      <li id="montag2019">Montag, C., Lachmann, B., Herrlich, M., &amp; Zweig, K. (2019). Addictive features of social media/messenger platforms and freemium games against the background of psychological and economic theories. <i>International Journal of Environmental Research and Public Health</i>, 16(14), 2612. <a href="https://doi.org/10.3390/ijerph16142612">doi:10.3390/ijerph16142612</a></li>
+      <li id="morgenthaler2006">Morgenthaler, T., Kramer, M., Alessi, C., Friedman, L., Boehlecke, B., Brown, T., Coleman, J., Kapur, V., Lee-Chiong, T., Owens, J., Pancer, J., &amp; Swick, T. (2006). Practice parameters for the psychological and behavioral treatment of insomnia: An update. An American Academy of Sleep Medicine report. <i>Sleep</i>, 29(11), 1415–1419. <a href="https://doi.org/10.1093/sleep/29.11.1415">doi:10.1093/sleep/29.11.1415</a></li>
+      <li id="pan2025">Pan, E. Y., &amp; Wang, W. (2025). Elements of music that work to improve sleep, a narrative review. <i>Frontiers in Sleep</i>, 4, 1707162. <a href="https://doi.org/10.3389/frsle.2025.1707162">doi:10.3389/frsle.2025.1707162</a></li>
+      <li id="riemann2023">Riemann, D., Espie, C. A., Altena, E., et al. (2023). The European Insomnia Guideline: An update on the diagnosis and treatment of insomnia 2023. <i>Journal of Sleep Research</i>, 32(6), e14035. <a href="https://doi.org/10.1111/jsr.14035">doi:10.1111/jsr.14035</a></li>
+      <li id="scullin2018">Scullin, M. K., Krueger, M. L., Ballard, H. K., Pruett, N., &amp; Bliwise, D. L. (2018). The effects of bedtime writing on difficulty falling asleep: A polysomnographic study comparing to-do lists and completed activity lists. <i>Journal of Experimental Psychology: General</i>, 147(1), 139–146. <a href="https://doi.org/10.1037/xge0000374">doi:10.1037/xge0000374</a></li>
+      <li id="seligman2005">Seligman, M. E. P., Steen, T. A., Park, N., &amp; Peterson, C. (2005). Positive psychology progress: Empirical validation of interventions. <i>American Psychologist</i>, 60(5), 410–421. <a href="https://doi.org/10.1037/0003-066X.60.5.410">doi:10.1037/0003-066X.60.5.410</a></li>
+      <li id="vandervennet2012">van der Vennet, R., &amp; Serice, S. (2012). Can coloring mandalas reduce anxiety? A replication study. <i>Art Therapy</i>, 29(2), 87–92. <a href="https://doi.org/10.1080/07421656.2012.680047">doi:10.1080/07421656.2012.680047</a></li>
+      <li id="wood2009">Wood, A. M., Joseph, S., Lloyd, J., &amp; Atkins, S. (2009). Gratitude influences sleep through the mechanism of pre-sleep cognitions. <i>Journal of Psychosomatic Research</i>, 66(1), 43–48. <a href="https://doi.org/10.1016/j.jpsychores.2008.09.002">doi:10.1016/j.jpsychores.2008.09.002</a></li>
+      <li id="zaccaro2018">Zaccaro, A., Piarulli, A., Laurino, M., Garbella, E., Menicucci, D., Neri, B., &amp; Gemignani, A. (2018). How breath-control can change your life: A systematic review on psycho-physiological correlates of slow breathing. <i>Frontiers in Human Neuroscience</i>, 12, 353. <a href="https://doi.org/10.3389/fnhum.2018.00353">doi:10.3389/fnhum.2018.00353</a></li>
+    </ol>
+  </section>
+
+  <section class="closing" aria-labelledby="closing-title">
+    <h2 id="closing-title"><span class="en">A calm way to end the day</span><span class="fr">Une façon calme de finir la journée</span></h2>
+    <div class="en">
+      <p>These games are a gentle way to wind down, made with the research above in mind. Treating a sleep problem is a different job.</p>
+      <p>If poor sleep lasts for weeks and weighs on your days, talk to a doctor. Cognitive behavioural therapy for insomnia (CBT-I) is the recommended first treatment for chronic insomnia in adults, according to both the European Insomnia Guideline, which adds that it can be given in person or digitally <span class="cite">(<a href="#riemann2023">Riemann et al., 2023</a>)</span>, and the American Academy of Sleep Medicine <span class="cite">(<a href="#edinger2021">Edinger et al., 2021</a>)</span>. A doctor can look at what lies behind the problem and point you towards it.</p>
+    </div>
+    <div class="fr">
+      <p>Ces jeux sont une manière douce de décompresser, conçus en tenant compte des travaux ci-dessus. Soigner un trouble du sommeil est une autre affaire.</p>
+      <p>Si le mauvais sommeil dure depuis des semaines et pèse sur vos journées, parlez-en à un médecin. La thérapie cognitivo-comportementale de l'insomnie (TCC-I) est le premier traitement recommandé pour l'insomnie chronique de l'adulte, selon la recommandation européenne sur l'insomnie, qui précise qu'elle peut se suivre en présentiel ou en ligne <span class="cite">(<a href="#riemann2023">Riemann et al., 2023</a>)</span>, comme selon l'American Academy of Sleep Medicine <span class="cite">(<a href="#edinger2021">Edinger et al., 2021</a>)</span>. Un médecin peut chercher ce qui se cache derrière ces nuits difficiles et vous orienter vers elle.</p>
+    </div>
+  </section>
+
+  <footer>
+    <p><span class="en">Last updated: 6 December 2026.</span><span class="fr">Dernière mise à jour&nbsp;: 6 décembre 2026.</span></p>
+  </footer>
+</main>
+<script>try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../sw.js").catch(() => {}); } catch (e) {}</script>
+</body>
+</html>
