@@ -15,6 +15,19 @@ Small, slow puzzle games for the last minutes of the day. The site is a static P
 | Rain on the window | `games/rain/` | 200 | Draw wet streaks on the glass to gather raindrops into drops big enough for each ring. |
 | Drifts | `games/drifts/` | 200 | Place wooden fences to steer falling snow until every marked hollow is full. |
 | Watching paint dry | `games/paint/` | 200 | Paint a mural one stencil at a time, finding the order in which the coats cover each other. |
+| Shuffle | `games/shuffle/` | 120 | Objects drift in one at a time; picture each one, then drop it into the box where it belongs (cognitive shuffling). |
+| Tide | `games/tide/` | 120 | A boat rises and falls on slow swells, six breaths a minute; light a lantern at the top of each swell. |
+| Hue shelf | `games/hues/` | 200 | Swap books, jars and yarn until their colours run in one smooth gradient. |
+| Stargazing | `games/stars/` | 111 | Join the stars of a slowly turning sky to trace the 88 constellations and 23 asterisms. |
+| Odd socks | `games/socks/` | 240 | Pair the socks in a tumbled pile, lifting the ones on top first, and fold them away. |
+| Cross-stitch | `games/stitch/` | 150 | Stitch small pictures in a hoop, one cross at a time; later charts are worked out from a fold or counts. |
+| Village lights | `games/lights/` | 200 | Tap houses to switch their lights and their neighbours' until the whole village is dark. |
+| Tomorrow box | `games/tomorrow/` | 200 | Write tomorrow's tasks on paper slips if you like, and pack the slips so they fill the box exactly. |
+| Slow blocks | `games/slowblocks/` | 200 | Falling blocks that wait for you: place a short, known queue of pieces to clear the marked rows. |
+| Mandala | `games/mandala/` | 200 | Colour one sector of a symmetric mandala, mirrored all round, following a few colour rules with one answer. |
+| Three good things | `games/goodthings/` | 200 | Write three good things from the day; each becomes a night flower to plant where its needs are met. |
+| Stay awake | `games/stayawake/` | 200 | Block the draughts with screens, books and cushions so a candle burns down by itself. |
+| Music box | `games/musicbox/` | 122 | Place the missing pins on a music box cylinder to complete an old lullaby or folk tune. |
 
 Every game follows the shared rules in `docs/CONVENTIONS.md`: numbered levels built from a seed, progress saved in the browser's local storage, every level checked to be winnable, one plain next/again button, and nothing loaded from the network.
 
