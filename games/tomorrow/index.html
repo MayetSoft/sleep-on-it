@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1c1511">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Tomorrow box</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<script>document.title = sleepLang.tr("Tomorrow box", "La boîte à demain");</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #1c1511; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
+    color: #f0e3cd; background: #2c211b; border: 1px solid #86684f; border-radius: 6px;
+    min-width: 104px; height: 46px; padding: 0 14px; cursor: pointer; }
+  button:active { background: #231a15; }
+  button:focus-visible, #home:focus-visible, input:focus-visible { outline: 2px solid #f0e3cd; outline-offset: 3px; }
+  #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px; line-height: 28px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #bda78e; text-decoration: none; }
+  #lvl { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 12px; line-height: 28px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #bda78e; }
+  #rulesBtn { position: fixed; top: calc(1px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    min-width: 0; height: 42px; padding: 0 10px; background: none; border-color: transparent;
+    font-size: 13px; color: #bda78e; letter-spacing: .06em; }
+  #top { position: fixed; top: calc(44px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    width: min(92vw, 440px); }
+  #hint { margin: 0 0 6px; text-align: center; font: 13px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: #d8c6ae; }
+  #hint > span > span { display: block; text-wrap: balance; }
+  #hint .study { color: #ab977f; font-size: 12px; margin-top: 4px; }
+  #notes { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 6px; }
+  #notes > div { flex: 1; min-width: 0; }
+  #notesWhen { margin: 0; font: 12px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: #9c8a75; }
+  #noteList { margin: 0; padding: 0; list-style: none; max-height: 5.8em; overflow-y: auto;
+    font: 15px/1.45 "Segoe Print", "Bradley Hand", "Noteworthy", "Chalkboard SE", "Comic Sans MS", cursive; color: #9fb0d6; opacity: .8; }
+  #noteList li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #noteList li::before { content: "– "; opacity: .6; }
+  #clear { min-width: 0; font-size: 13px; color: #d8c6ae; flex: none; }
+  #writer { position: fixed; top: calc(44px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    width: min(92vw, 440px); box-sizing: border-box; padding: 10px; background: #2a201a; border: 1px solid #6e5644;
+    border-radius: 8px; z-index: 2; }
+  #writer .row { display: flex; gap: 8px; }
+  #words { flex: 1; min-width: 0; height: 46px; box-sizing: border-box; padding: 0 12px; border-radius: 6px;
+    border: 1px solid #b8a37f; background: #efe3c8; color: #27458a; -webkit-user-select: text; user-select: text;
+    font: 18px "Segoe Print", "Bradley Hand", "Noteworthy", "Chalkboard SE", "Comic Sans MS", cursive; }
+  #words::placeholder { color: #8f8a8c; }
+  #wrote { min-width: 64px; }
+  #writer p { margin: 8px 2px 0; font: 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #ab977f; }
+  #end { position: fixed; display: flex; justify-content: center; transform: translateX(-50%); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+<button id="rulesBtn"><span class="en">rules</span><span class="fr">règles</span></button>
+<div id="lvl"></div>
+<div id="top">
+  <div id="notes" class="hidden">
+    <div><p id="notesWhen"></p><ul id="noteList"></ul></div>
+    <button id="clear"><span class="en">clear</span><span class="fr">effacer</span></button>
+  </div>
+  <p id="hint" class="hidden"><span class="en"><span>fill the wooden box exactly with all the paper slips, and the lid closes.</span><span>drag a slip to move it; tap it to turn it.</span><span>tap the pen on a slip to write a few words for tomorrow on it, if you like.</span><span class="study">in a 2018 sleep study, people who wrote a to-do list for the next days at bedtime fell asleep sooner.</span></span><span class="fr"><span>remplissez exactement la boîte en bois avec tous les papiers, et le couvercle se ferme.</span><span>faites glisser un papier pour le déplacer&nbsp;; touchez-le pour le tourner.</span><span>touchez le stylo d’un papier pour y écrire quelques mots pour demain, si vous le voulez.</span><span class="study">dans une étude de 2018 sur le sommeil, les personnes qui écrivaient au coucher la liste des choses à faire les jours suivants s’endormaient plus vite.</span></span></p>
+</div>
+<div id="writer" class="hidden">
+  <div class="row"><input id="words" type="text" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button id="wrote">ok</button></div>
+  <p><span class="en">the words stay on this device.</span><span class="fr">les mots restent sur cet appareil.</span></p>
+</div>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
+<script>
+"use strict";
+// ---------- puzzle core ----------
+// seeded random
+let seed = 0;
+function rnd() { // mulberry32
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function seedFor(n) {            // a fixed scramble of the level number
+  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+
+// ---------- levels ----------
+// the box (cols x rows) and the number of slips grow with the level; every fourth level has one slip more
+const TOTAL = 200;
+const STEPS = [ // [first level, cols, rows, slips]
+  [1, 3, 3, 3], [9, 3, 4, 4], [21, 4, 4, 4], [37, 4, 5, 5], [55, 5, 5, 5],
+  [75, 5, 6, 6], [99, 6, 6, 7], [127, 6, 7, 7], [161, 6, 7, 8],
+];
+function paramsFor(lv) {
+  let s = STEPS[0]; for (const t of STEPS) if (lv >= t[0]) s = t;
+  const hard = lv > 4 && lv % 4 === 0;
+  const k = s[3] + (hard ? 1 : 0);
+  return { w: s[1], h: s[2], k, hard };
+}
+
+// the box is cut into rectangles by straight cuts, then some neighbouring pairs are joined into L shapes:
+// that cut is the known way to fill the box, so every level can be finished
+function rectCells(r) { const a = []; for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) a.push([r.x + x, r.y + y]); return a; }
+function joinsAsL(a, b) {        // two rectangles whose union is an L with arms of the same thickness
+  for (const [p, q] of [[a, b], [b, a]]) {
+    if (p.y + p.h === q.y) {       // p above q
+      const narrow = p.w < q.w ? p : q, wide = narrow === p ? q : p;
+      if (narrow.w === wide.w) continue;
+      const left = narrow.x === wide.x, right = narrow.x + narrow.w === wide.x + wide.w;
+      if ((left || right) && narrow.w === wide.h) return true;
+    }
+    if (p.x + p.w === q.x) {       // p left of q
+      const narrow = p.h < q.h ? p : q, wide = narrow === p ? q : p;
+      if (narrow.h === wide.h) continue;
+      const top = narrow.y === wide.y, bottom = narrow.y + narrow.h === wide.y + wide.h;
+      if ((top || bottom) && narrow.h === wide.w) return true;
+    }
+  }
+  return false;
+}
+function partition(w, h, k, nL, maxA) {
+  const rects = [{ x: 0, y: 0, w, h }];
+  while (rects.length < k + nL) {
+    let tot = 0;
+    const ws = rects.map(r => { const a = r.w * r.h, v = a >= 2 ? a * a : 0; tot += v; return v; });
+    if (!tot) return null;
+    let p = rnd() * tot, i = 0;
+    while (i < ws.length - 1 && (p -= ws[i]) > 0) i++;
+    while (!ws[i]) i = (i + 1) % ws.length;
+    const r = rects[i];
+    const across = r.w >= 2 && (r.h < 2 || rnd() < r.w / (r.w + r.h));   // longer sides are cut more often
+    if (across) { const c = ri(1, r.w - 1); rects.splice(i, 1, { x: r.x, y: r.y, w: c, h: r.h }, { x: r.x + c, y: r.y, w: r.w - c, h: r.h }); }
+    else { const c = ri(1, r.h - 1); rects.splice(i, 1, { x: r.x, y: r.y, w: r.w, h: c }, { x: r.x, y: r.y + c, w: r.w, h: r.h - c }); }
+  }
+  const parts = rects.map(r => ({ rect: r, cells: rectCells(r) }));
+  for (let m = 0; m < nL; m++) {
+    const opts = [];
+    for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+      const a = parts[i], b = parts[j];
+      if (a.rect && b.rect && a.cells.length + b.cells.length <= maxA && joinsAsL(a.rect, b.rect)) opts.push([i, j]);
+    }
+    if (!opts.length) return null;
+    const [i, j] = opts[ri(0, opts.length - 1)];
+    parts[i] = { rect: null, cells: parts[i].cells.concat(parts[j].cells) };
+    parts.splice(j, 1);
+  }
+  for (const p of parts) if (p.cells.length < 2 || p.cells.length > maxA) return null;
+  return parts.map(p => p.cells);
+}
+
+// a slip's shape in its four turns: normalised cells, size, and the largest rectangle inside it (for words)
+function turnsOf(cells) {
+  const or = [];
+  let cur = cells;
+  for (let r = 0; r < 4; r++) {
+    const mx = Math.min(...cur.map(c => c[0])), my = Math.min(...cur.map(c => c[1]));
+    cur = cur.map(c => [c[0] - mx, c[1] - my]).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+    const w = Math.max(...cur.map(c => c[0])) + 1, h = Math.max(...cur.map(c => c[1])) + 1;
+    const has = new Set(cur.map(c => c[0] + "," + c[1]));
+    let best = null;
+    for (let y0 = 0; y0 < h; y0++) for (let x0 = 0; x0 < w; x0++) for (let y1 = y0; y1 < h; y1++) for (let x1 = x0; x1 < w; x1++) {
+      let ok = true;
+      for (let y = y0; y <= y1 && ok; y++) for (let x = x0; x <= x1 && ok; x++) ok = has.has(x + "," + y);
+      const a = (x1 - x0 + 1) * (y1 - y0 + 1);
+      if (ok && (!best || a > best.a || (a === best.a && Math.max(x1 - x0, y1 - y0) > Math.max(best.w, best.h) - 1)))
+        best = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, a };
+    }
+    const top = cur.filter(c => c[1] === 0), pen = Math.max(...top.map(c => c[0]));   // the pen sits in the top row's last cell
+    or.push({ cells: cur, w, h, text: best, pen });
+    cur = cur.map(c => [-c[1], c[0]]);   // a quarter turn clockwise
+  }
+  return or;
+}
+
+function generate(lv) {
+  const { w, h, k, hard } = paramsFor(lv), base = seedFor(lv);
+  const maxA = Math.max(4, Math.ceil(w * h / k) + 2);
+  for (let a = 0; a < 20000; a++) {
+    seed = (base + Math.imul(a, 0x9e3779b1)) | 0;
+    const nL = hard ? Math.ceil(k / 2) : ri(1, Math.max(1, Math.floor(k / 3)));
+    const parts = partition(w, h, k, Math.max(1, nL - Math.floor(a / 1500)), maxA);   // fewer L shapes if a small box has no room for them
+    if (!parts) continue;
+    shuffle(parts);
+    return { w, h, k, hard, tries: a + 1, slips: parts.map(cells => ({ sol: cells, turns: turnsOf(cells), rot: ri(0, 3) })) };
+  }
+  return null;
+}
+// ---------- end core ----------
+
+// ---------- look ----------
+const ROOM = "#1c1511";
+const PAPER = ["#efe3c8", "#f3e9d3", "#ead8b6", "#f1dccb", "#e4e3cc", "#ecdcc8", "#f4e4bd", "#e8d3c3", "#e2dfd2"];
+const PAPER_EDGE = "rgba(110,80,50,0.7)";
+const INK = "#27458a";
+const CLASH = "rgba(214,110,96,0.42)";   // soft rose on squares where slips lie on top of each other
+const HAND = '"Segoe Print", "Bradley Hand", "Noteworthy", "Chalkboard SE", "Comic Sans MS", cursive';
+
+// ---------- dom ----------
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const endBox = document.getElementById("end");
+const nextBtn = document.getElementById("next");
+const lvlLabel = document.getElementById("lvl");
+const hint = document.getElementById("hint");
+const rulesBtn = document.getElementById("rulesBtn");
+const topBand = document.getElementById("top");
+const notesBox = document.getElementById("notes");
+const noteList = document.getElementById("noteList");
+const notesWhen = document.getElementById("notesWhen");
+const clearBtn = document.getElementById("clear");
+const writer = document.getElementById("writer");
+const wordsIn = document.getElementById("words");
+const wroteBtn = document.getElementById("wrote");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+wordsIn.placeholder = sleepLang.tr("a few words for tomorrow", "quelques mots pour demain");
+
+// ---------- storage ----------
+const store = {
+  get(k) { try { return localStorage.getItem("tomorrow." + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem("tomorrow." + k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem("tomorrow." + k); } catch (e) {} },
+};
+const saved = {
+  get() { return parseInt(store.get("level"), 10) || 1; },
+  set(n) { store.set("level", String(n)); },
+};
+// an evening runs until 5 in the morning, so words written after midnight belong to the same evening
+function today() { const d = new Date(Date.now() - 5 * 3600e3); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
+function readNotes() {
+  try { const a = JSON.parse(store.get("notes")); if (Array.isArray(a)) return a.filter(n => n && typeof n.t === "string" && n.t && typeof n.d === "number"); } catch (e) {}
+  return [];
+}
+function writeNotes(a) { if (a.length) store.set("notes", JSON.stringify(a.slice(-60))); else store.del("notes"); }
+const cleanWords = s => s.replace(/\s+/g, " ").trim().slice(0, 40);
+
+// ---------- level state ----------
+let level = Math.min(TOTAL, Math.max(1, saved.get()));
+let puzzle, slips, state, wonAt, writing = null, dirty = true;
+let rulesOpen = false;
+
+function newLevel(lv) {
+  level = lv;
+  lvlLabel.textContent = lv + " / " + TOTAL;
+  puzzle = generate(lv);
+  const tint = shuffle(PAPER.slice());
+  slips = puzzle.slips.map((s, i) => ({ i, turns: s.turns, rot: s.rot, x: 0, y: 0, z: i, note: "", paper: tint[i % tint.length], drag: null, spin: null }));
+  for (const n of readNotes()) if (n.lv === lv && n.d === today() && slips[n.p]) slips[n.p].note = cleanWords(n.t);
+  state = "play"; wonAt = 0; closeWriter(false);
+  endBox.classList.add("hidden");
+  hint.classList.toggle("hidden", !(lv === 1 || rulesOpen));
+  showEarlierNotes();
+  grid = null;
+  layout();
+  // slips already in the box when the page was left go back where they were
+  try {
+    const b = JSON.parse(store.get("board"));
+    if (b && b.lv === lv && Array.isArray(b.p)) for (const [i, x, y, rot] of b.p) {
+      const s = slips[i]; if (!s || rot < 0 || rot > 3) continue;
+      const o = s.turns[rot];
+      if (x >= 0 && y >= 0 && x + o.w <= puzzle.w && y + o.h <= puzzle.h) { s.rot = rot; s.x = grid.bx + x; s.y = grid.by + y; }
+    }
+  } catch (e) {}
+  check(false);
+  dirty = true;
+}
+
+// ---------- rules: counting the squares under each slip ----------
+let count = null;               // how many slips cover each grid square
+function cellsOf(s) { const o = s.turns[s.rot]; return o.cells.map(c => [s.x + c[0], s.y + c[1]]); }
+function inBox(s) {
+  const o = s.turns[s.rot];
+  return s.x >= grid.bx && s.y >= grid.by && s.x + o.w <= grid.bx + puzzle.w && s.y + o.h <= grid.by + puzzle.h;
+}
+function check(fresh) {
+  count = new Uint8Array(grid.cols * grid.rows);
+  for (const s of slips) for (const [x, y] of cellsOf(s)) if (x >= 0 && y >= 0 && x < grid.cols && y < grid.rows) count[y * grid.cols + x]++;
+  let full = true;
+  for (let y = 0; y < puzzle.h && full; y++) for (let x = 0; x < puzzle.w; x++)
+    if (count[(grid.by + y) * grid.cols + grid.bx + x] !== 1) { full = false; break; }
+  dirty = true;
+  if (fresh) {
+    const p = [];
+    for (const s of slips) if (inBox(s)) p.push([s.i, s.x - grid.bx, s.y - grid.by, s.rot]);
+    store.set("board", JSON.stringify({ lv: level, p }));
+  }
+  if (full && state === "play") {
+    state = "won"; wonAt = performance.now();
+    closeWriter(true);
+    saved.set(level % TOTAL + 1);                            // progress is kept the moment the box is full
+    store.del("board");
+    setTimeout(() => { if (state === "won") { endBox.classList.remove("hidden"); nextBtn.focus({ preventScroll: true }); } }, calm.matches ? 400 : 3000);
+  }
+}
+
+// ---------- moves ----------
+function clampInto(s) {
+  const o = s.turns[s.rot];
+  s.x = Math.max(0, Math.min(grid.cols - o.w, s.x));
+  s.y = Math.max(0, Math.min(grid.rows - o.h, s.y));
+}
+function place(s, x, y, rot) {   // puts a slip on the grid (grid squares), turned rot quarter turns
+  if (rot !== undefined) s.rot = ((rot % 4) + 4) % 4;
+  s.x = x; s.y = y; clampInto(s);
+  s.z = ++zTop;
+  check(true);
+}
+function turn(s) {               // a quarter turn clockwise, about the slip's middle
+  const o = s.turns[s.rot], n = s.turns[(s.rot + 1) % 4];
+  const cx = s.x + o.w / 2, cy = s.y + o.h / 2;
+  const before = { x: (s.x + o.w / 2) * grid.cs, y: (s.y + o.h / 2) * grid.cs };
+  s.rot = (s.rot + 1) % 4;
+  s.x = Math.round(cx - n.w / 2); s.y = Math.round(cy - n.h / 2); clampInto(s);
+  const after = { x: (s.x + n.w / 2) * grid.cs, y: (s.y + n.h / 2) * grid.cs };
+  if (!calm.matches) s.spin = { t0: performance.now(), dx: before.x - after.x, dy: before.y - after.y };
+  s.z = ++zTop;
+  check(true);
+}
+let zTop = 100;
+
+// ---------- words on slips ----------
+function openWriter(s) {
+  writing = s;
+  wordsIn.value = s.note;
+  writer.classList.remove("hidden");
+  wordsIn.focus({ preventScroll: true });
+  dirty = true;
+}
+function closeWriter(keep) {
+  if (!writing) { writer.classList.add("hidden"); return; }
+  const s = writing; writing = null;
+  if (keep) {
+    s.note = cleanWords(wordsIn.value);
+    const now = today();
+    const a = readNotes().filter(n => !(n.lv === level && n.p === s.i && n.d === now));
+    if (s.note) a.push({ t: s.note, d: now, lv: level, p: s.i });
+    writeNotes(a);
+  }
+  writer.classList.add("hidden");
+  wordsIn.blur();
+  dirty = true;
+  if (pendingLayout) layout();
+}
+wordsIn.addEventListener("input", () => { if (writing) { writing.note = cleanWords(wordsIn.value); dirty = true; } });
+wordsIn.addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); closeWriter(true); }
+  else if (e.key === "Escape") { e.preventDefault(); closeWriter(true); }
+});
+wroteBtn.addEventListener("click", () => closeWriter(true));
+
+// words from earlier evenings: a faint list above the box, until cleared
+function showEarlierNotes() {
+  const now = today(), old = readNotes().filter(n => n.d < now);
+  notesBox.classList.toggle("hidden", !old.length);
+  noteList.textContent = "";
+  if (!old.length) return;
+  for (const n of old.slice().reverse()) { const li = document.createElement("li"); li.textContent = cleanWords(n.t); noteList.appendChild(li); }
+  const days = [...new Set(old.map(n => n.d))];
+  if (days.length === 1) {
+    const d = days[0], date = new Date(Math.floor(d / 10000), Math.floor(d / 100) % 100 - 1, d % 100);
+    const said = date.toLocaleDateString(sleepLang.code === "fr" ? "fr-FR" : "en-GB", { weekday: "long", day: "numeric", month: "long" });
+    notesWhen.textContent = sleepLang.tr("written on " + said, "écrit le " + said);
+  } else notesWhen.textContent = sleepLang.tr("written on earlier evenings", "écrit les soirs précédents");
+}
+clearBtn.addEventListener("click", () => {
+  const now = today();
+  writeNotes(readNotes().filter(n => n.d >= now));
+  showEarlierNotes();
+  layout();
+});
+
+// ---------- layout: one grid of squares holds the box and, beside it, the slips ----------
+let W, H, dpr, grid = null, pendingLayout = false;
+// first-fit packing of slips into a cols x rows area; gap keeps a free square between slips
+function pack(list, cols, rows, gap) {
+  const occ = new Uint8Array(cols * rows), out = [];
+  let usedW = 0, usedH = 0;
+  for (const s of list.slice().sort((a, b) => b.turns[0].cells.length - a.turns[0].cells.length || a.i - b.i)) {
+    let done = false;
+    for (let k = 0; k < 4 && !done; k++) {
+      const r = (s.rot + k) % 4, o = s.turns[r];
+      if (o.w > cols || o.h > rows) continue;
+      for (let y = 0; y + o.h <= rows && !done; y++) for (let x = 0; x + o.w <= cols && !done; x++) {
+        if (o.cells.some(c => occ[(y + c[1]) * cols + x + c[0]])) continue;
+        for (const c of o.cells) {
+          const X = x + c[0], Y = y + c[1];
+          if (gap) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            if (gap === 1 && dx && dy) continue;              // gap 1: free squares beside a slip; gap 2: around it, corners too
+            const nx = X + dx, ny = Y + dy;
+            if (nx >= 0 && ny >= 0 && nx < cols && ny < rows && !occ[ny * cols + nx]) occ[ny * cols + nx] = 2;
+          }
+        }
+        for (const c of o.cells) occ[(y + c[1]) * cols + x + c[0]] = 1;
+        out.push({ s, x, y, rot: r }); usedW = Math.max(usedW, x + o.w); usedH = Math.max(usedH, y + o.h);
+        done = true;
+      }
+    }
+    if (!done) return null;
+  }
+  return { out, usedW, usedH };
+}
+// the largest square size at which the box and the packed slips fit, below or beside the box
+function fit(availW, availH, gap) {
+  const bw = puzzle.w, bh = puzzle.h;
+  for (let cs = 68; cs >= 16; cs--) {
+    const cols = Math.floor(availW / cs), rows = Math.floor(availH / cs);
+    const res = [];
+    const even = bw + 2 * Math.floor((cols - bw) / 2);   // as many squares left and right of the box, so it sits in the middle
+    if (cols >= bw && rows >= bh + 2) {               // slips below the box
+      const p = pack(slips, even, rows - bh - 1, gap);
+      if (p) res.push({ cs, below: true, p, cols: even, rows: Math.min(rows, bh + 1 + p.usedH + 1) });
+    }
+    if (rows >= bh && cols >= bw + 2) {               // slips beside the box
+      for (let tc = 1; tc <= cols - bw - 1; tc++) {
+        const p = pack(slips, tc, rows, gap);
+        if (p) { res.push({ cs, below: false, p, cols: Math.min(cols, bw + 1 + p.usedW + 1), rows: Math.max(bh, p.usedH) }); break; }
+      }
+    }
+    if (res.length) return res.find(r => r.below === (availH >= availW)) || res[0];
+  }
+  return null;
+}
+function layout() {
+  if (writing) { pendingLayout = true; return; }       // the phone keyboard resizes the page: wait until it closes
+  pendingLayout = false;
+  W = innerWidth; H = innerHeight; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+  const bandH = topBand.offsetHeight;
+  const top = 44 + (bandH ? bandH + 6 : 0) + 14, bottom = 22;   // room for the box's wooden sides
+  const availW = W - 20, availH = Math.max(120, H - top - bottom);
+  // free squares between the waiting slips, when that keeps the squares nearly as large as packing them tight
+  const tight = fit(availW, availH, 0);
+  let f = tight;
+  for (const gap of [2, 1]) { const g = fit(availW, availH, gap); if (g && (!tight || g.cs >= tight.cs * 0.9)) { f = g; break; } }
+  if (!f) f = fit(availW, 4000, 0);                    // a tiny window: let it run long
+  const cs = f.cs, cols = f.cols, rows = f.rows;
+  const bx = f.below ? Math.floor((cols - puzzle.w) / 2) : 0;
+  const by = f.below ? 0 : Math.floor((rows - puzzle.h) / 2);
+  // the slips' resting place: centred in the space below (or beside) the box
+  const tx = f.below ? Math.floor((cols - f.p.usedW) / 2) : puzzle.w + 1;
+  const ty = f.below ? puzzle.h + 1 : Math.floor((rows - f.p.usedH) / 2);
+  const ox = Math.round((W - cols * cs) / 2);
+  const oy = Math.round(top + Math.max(0, (availH - rows * cs) * 0.35));
+  const old = grid;
+  grid = { cs, cols, rows, bx, by, ox, oy, below: f.below, tray: { x: tx, y: ty, w: f.below ? f.p.usedW : f.p.usedW, h: f.p.usedH } };
+  const same = old && old.cols === cols && old.rows === rows && old.bx === bx && old.by === by;
+  if (!same) {
+    for (const s of slips) {
+      if (old && inBoxOf(s, old)) { s.x = s.x - old.bx + bx; s.y = s.y - old.by + by; continue; }
+      const q = f.p.out.find(o => o.s === s);
+      s.rot = q.rot; s.x = tx + q.x; s.y = ty + q.y;
+    }
+    if (count) check(false);
+  }
+  // the next button sits in the middle of the emptied space for the slips
+  const trayPx = { x: ox + (tx + f.p.usedW / 2) * cs, y: oy + ty * cs };
+  endBox.style.left = (f.below ? ox + (bx + puzzle.w / 2) * cs : trayPx.x) + "px";
+  endBox.style.top = (f.below ? oy + (puzzle.h + 1) * cs + 4 : oy + (by + puzzle.h / 2) * cs - 23) + "px";
+  dirty = true;
+}
+function inBoxOf(s, g) {
+  const o = s.turns[s.rot];
+  return s.x >= g.bx && s.y >= g.by && s.x + o.w <= g.bx + puzzle.w && s.y + o.h <= g.by + puzzle.h;
+}
+
+// ---------- drawing ----------
+const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
+function roundRect(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
+function drawBox() {
+  const { cs, ox, oy, bx, by } = grid, w = puzzle.w * cs, h = puzzle.h * cs;
+  const X = ox + bx * cs, Y = oy + by * cs, rim = Math.max(6, Math.round(cs * 0.3));
+  // a soft shadow on the table, the wooden sides, then the floor of the box
+  ctx.fillStyle = "rgba(0,0,0,0.35)"; roundRect(X - rim + 3, Y - rim + 5, w + rim * 2, h + rim * 2, rim * 0.6); ctx.fill();
+  const g = ctx.createLinearGradient(X - rim, Y - rim, X + w + rim, Y + h + rim);
+  g.addColorStop(0, "#b07a47"); g.addColorStop(1, "#83552f");
+  ctx.fillStyle = g; roundRect(X - rim, Y - rim, w + rim * 2, h + rim * 2, rim * 0.6); ctx.fill();
+  ctx.strokeStyle = "rgba(70,40,20,0.35)"; ctx.lineWidth = 1;
+  for (let k = 1; k < 3; k++) {                       // grain on the sides
+    const d = rim * k / 3;
+    ctx.beginPath(); ctx.moveTo(X - rim + d, Y - d); ctx.lineTo(X + w + rim - d, Y - d); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(X - rim + d, Y + h + d); ctx.lineTo(X + w + rim - d, Y + h + d); ctx.stroke();
+  }
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(X, Y, w, h);
+  ctx.fillStyle = "rgba(0,0,0,0.28)"; ctx.fillRect(X, Y, w, Math.max(3, rim * 0.5)); ctx.fillRect(X, Y, Math.max(3, rim * 0.4), h);
+  ctx.fillStyle = "rgba(255,214,170,0.09)";
+  for (let k = 1; k < puzzle.w; k++) ctx.fillRect(X + k * cs - 0.5, Y, 1, h);
+  for (let k = 1; k < puzzle.h; k++) ctx.fillRect(X, Y + k * cs - 0.5, w, 1);
+}
+// a slip of paper: squares joined into one shape, with an edge and a soft shadow
+function slipShape(o, x, y, cs, inset, grow) {
+  const has = new Set(o.cells.map(c => c[0] + "," + c[1]));
+  ctx.beginPath();
+  for (const [cx, cy] of o.cells) {
+    const l = has.has((cx - 1) + "," + cy) ? 0 : inset, r = has.has((cx + 1) + "," + cy) ? 0 : inset;
+    const t = has.has(cx + "," + (cy - 1)) ? 0 : inset, b = has.has(cx + "," + (cy + 1)) ? 0 : inset;
+    ctx.rect(x + cx * cs + l - grow, y + cy * cs + t - grow, cs - l - r + grow * 2, cs - t - b + grow * 2);
+  }
+}
+function slipEdges(o, x, y, cs, inset) {
+  const has = new Set(o.cells.map(c => c[0] + "," + c[1]));
+  ctx.beginPath();
+  for (const [cx, cy] of o.cells) {
+    const X0 = x + cx * cs, Y0 = y + cy * cs;
+    const l = !has.has((cx - 1) + "," + cy), r = !has.has((cx + 1) + "," + cy), t = !has.has(cx + "," + (cy - 1)), b = !has.has(cx + "," + (cy + 1));
+    const xl = X0 + (l ? inset : 0), xr = X0 + cs - (r ? inset : 0), yt = Y0 + (t ? inset : 0), yb = Y0 + cs - (b ? inset : 0);
+    if (l) { ctx.moveTo(xl, yt); ctx.lineTo(xl, yb); }
+    if (r) { ctx.moveTo(xr, yt); ctx.lineTo(xr, yb); }
+    if (t) { ctx.moveTo(xl, yt); ctx.lineTo(xr, yt); }
+    if (b) { ctx.moveTo(xl, yb); ctx.lineTo(xr, yb); }
+  }
+  ctx.stroke();
+}
+function wrapWords(text, maxW) {
+  const lines = []; let line = "";
+  for (const word of text.split(" ")) {
+    const tryL = line ? line + " " + word : word;
+    if (ctx.measureText(tryL).width <= maxW || !line) line = tryL; else { lines.push(line); line = word; }
+  }
+  if (line) lines.push(line);
+  // a single word longer than the slip is cut into pieces
+  const out = [];
+  for (let l of lines) {
+    while (ctx.measureText(l).width > maxW && l.length > 1) {
+      let n = l.length - 1; while (n > 1 && ctx.measureText(l.slice(0, n)).width > maxW) n--;
+      out.push(l.slice(0, n)); l = l.slice(n);
+    }
+    out.push(l);
+  }
+  return out;
+}
+function drawWords(s, o, x, y, cs, alpha) {
+  const r = o.text, pad = Math.max(4, cs * 0.12);
+  const rx = x + r.x * cs, ry = y + r.y * cs, rw = r.w * cs, rh = r.h * cs;
+  const upright = rw >= rh, long = (upright ? rw : rh) - pad * 2, short = (upright ? rh : rw) - pad * 2;
+  let f = Math.min(20, Math.round(cs * 0.36)), lines;
+  for (;;) {
+    ctx.font = f + "px " + HAND;
+    lines = wrapWords(s.note, long);
+    if (lines.length * f * 1.2 <= short || f <= 10) break;
+    f--;
+  }
+  const max = Math.max(1, Math.floor(short / (f * 1.2)));
+  if (lines.length > max) { lines = lines.slice(0, max); lines[max - 1] = lines[max - 1].replace(/.?$/, "…"); }
+  ctx.save();
+  ctx.translate(rx + rw / 2, ry + rh / 2);
+  if (!upright) ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = INK; ctx.globalAlpha = alpha; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const lh = f * 1.2;
+  lines.forEach((l, k) => ctx.fillText(l, 0, (k - (lines.length - 1) / 2) * lh));
+  ctx.restore();
+}
+function drawPen(o, x, y, cs, on) {
+  const cx = x + (o.pen + 1) * cs - cs * 0.27, cy = y + cs * 0.27, r = cs * 0.19;
+  ctx.fillStyle = on ? "rgba(39,69,138,0.32)" : "rgba(39,69,138,0.13)";
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineCap = "round"; ctx.lineWidth = Math.max(1.6, cs * 0.05);
+  const a = r * 0.55;
+  ctx.beginPath(); ctx.moveTo(cx - a, cy + a); ctx.lineTo(cx + a * 0.75, cy - a * 0.75); ctx.stroke();
+  ctx.fillStyle = INK; ctx.beginPath();                                   // the nib
+  ctx.moveTo(cx - a - r * 0.12, cy + a + r * 0.12); ctx.lineTo(cx - a + r * 0.2, cy + a); ctx.lineTo(cx - a, cy + a - r * 0.2); ctx.fill();
+  ctx.lineCap = "butt";
+}
+function drawSlip(s, now) {
+  const { cs, ox, oy } = grid, o = s.turns[s.rot];
+  let x = ox + s.x * cs, y = oy + s.y * cs, lifted = false;
+  if (s.drag) { x = s.drag.x; y = s.drag.y; lifted = true; }
+  let ang = 0, alpha = 1;
+  if (s.spin) {
+    const k = ease((now - s.spin.t0) / 260);
+    if (k >= 1) s.spin = null;
+    else { ang = -(1 - k) * Math.PI / 2; x += s.spin.dx * (1 - k); y += s.spin.dy * (1 - k); alpha = k; }
+  }
+  const inset = Math.max(2, cs * 0.06);
+  ctx.save();
+  if (ang) { const mx = x + o.w * cs / 2, my = y + o.h * cs / 2; ctx.translate(mx, my); ctx.rotate(ang); ctx.translate(-mx, -my); }
+  ctx.fillStyle = lifted ? "rgba(0,0,0,0.38)" : "rgba(0,0,0,0.3)";
+  const sh = lifted ? Math.max(4, cs * 0.12) : Math.max(1.5, cs * 0.04);
+  slipShape(o, x + sh * 0.6, y + sh, cs, inset, 0); ctx.fill();
+  ctx.fillStyle = s.paper; slipShape(o, x, y, cs, inset, 0); ctx.fill();
+  ctx.strokeStyle = PAPER_EDGE; ctx.lineWidth = 1; slipEdges(o, x, y, cs, inset);
+  if (writing === s) { ctx.strokeStyle = INK; ctx.lineWidth = 2; slipEdges(o, x, y, cs, inset + 2); }
+  if (s.note) drawWords(s, o, x, y, cs, s.spin ? alpha : 1);
+  if (state === "play" && !s.spin && !inBox(s)) drawPen(o, x, y, cs, writing === s);
+  ctx.restore();
+}
+function drawLid(k) {
+  const { cs, ox, oy, bx, by } = grid, w = puzzle.w * cs, h = puzzle.h * cs;
+  const X = ox + bx * cs, Y = oy + by * cs, rim = Math.max(6, Math.round(cs * 0.3));
+  ctx.fillStyle = "rgba(14,8,5," + (0.5 * k).toFixed(3) + ")"; ctx.fillRect(X, Y, w, h);   // the closing lid shades the slips
+  const LW = w + rim * 2, LH = (h + rim * 2) * k, LX = X - rim, LY = Y - rim;
+  if (LH < 1) return;
+  if (k < 1) {                                           // the shadow cast just ahead of the lid's edge
+    const s = ctx.createLinearGradient(0, LY + LH, 0, LY + LH + cs * 0.6);
+    s.addColorStop(0, "rgba(0,0,0,0.45)"); s.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = s; ctx.fillRect(X, LY + LH, w, Math.min(cs * 0.6, Y + h - LY - LH));
+  }
+  const light = 0.55 + 0.45 * k;                          // the lid catches more lamplight as it comes down flat
+  const mix = (a, b) => Math.round(a * light + b * (1 - light));
+  const c0 = `rgb(${mix(184, 60)},${mix(128, 40)},${mix(76, 24)})`, c1 = `rgb(${mix(140, 50)},${mix(92, 32)},${mix(52, 18)})`;
+  const g = ctx.createLinearGradient(LX, LY, LX + LW, LY + LH);
+  g.addColorStop(0, c0); g.addColorStop(1, c1);
+  ctx.fillStyle = g; roundRect(LX, LY, LW, LH, Math.min(rim * 0.6, LH / 2)); ctx.fill();
+  ctx.strokeStyle = "rgba(60,34,16,0.35)"; ctx.lineWidth = 1;
+  for (const [f, wob] of lidGrain) {                       // wood grain, squeezed while the lid is still tilted
+    const gy = LY + LH * f;
+    ctx.beginPath(); ctx.moveTo(LX + rim * 0.5, gy);
+    ctx.bezierCurveTo(LX + LW * 0.3, gy + wob * cs * k, LX + LW * 0.6, gy - wob * cs * k, LX + LW - rim * 0.5, gy); ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(255,220,170," + (0.25 * k).toFixed(3) + ")"; ctx.lineWidth = 1.5;
+  roundRect(LX + rim * 0.5, LY + rim * 0.5 * k, LW - rim, Math.max(0, LH - rim * k), rim * 0.4); ctx.stroke();
+  if (k > 0.97) {                                           // a small brass clasp
+    const a = (k - 0.97) / 0.03, cx = LX + LW / 2, cy = LY + LH;
+    ctx.globalAlpha = a; ctx.fillStyle = "#c9a45c";
+    roundRect(cx - cs * 0.22, cy - cs * 0.3, cs * 0.44, cs * 0.42, cs * 0.06); ctx.fill();
+    ctx.fillStyle = "#7d6131"; ctx.beginPath(); ctx.arc(cx, cy - cs * 0.1, cs * 0.06, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+let lidGrain = [];
+function draw(now) {
+  dirty = false;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = ROOM; ctx.fillRect(0, 0, W, H);
+  const lamp = ctx.createRadialGradient(W * 0.35, -H * 0.05, 0, W * 0.35, -H * 0.05, Math.max(W, H) * 0.95);
+  lamp.addColorStop(0, "rgba(255,190,120,0.14)"); lamp.addColorStop(1, "rgba(255,190,120,0)");
+  ctx.fillStyle = lamp; ctx.fillRect(0, 0, W, H);
+  drawBox();
+  const { cs, ox, oy } = grid;
+  const order = slips.slice().sort((a, b) => (a.drag ? 1 : 0) - (b.drag ? 1 : 0) || a.z - b.z);
+  let busy = false;
+  for (const s of order) {
+    if (s.drag) {                                            // where the slip will land
+      const o = s.turns[s.rot], t = snapOf(s);
+      ctx.strokeStyle = "rgba(240,227,205,0.45)"; ctx.lineWidth = 1.5;
+      slipEdges(o, ox + t.x * cs, oy + t.y * cs, cs, Math.max(2, cs * 0.06));
+    }
+    drawSlip(s, now);
+    if (s.spin) busy = true;
+  }
+  // soft rose where slips lie on top of each other
+  ctx.fillStyle = CLASH;
+  for (let i = 0; i < count.length; i++) if (count[i] > 1) ctx.fillRect(ox + (i % grid.cols) * cs, oy + Math.floor(i / grid.cols) * cs, cs, cs);
+  if (state === "won") {
+    const t = (now - wonAt) / 2600;
+    drawLid(calm.matches ? 1 : ease(t * 1.0));
+    if (t < 1.05 && !calm.matches) busy = true;
+  }
+  return busy;
+}
+
+// ---------- input: drag a slip, tap it to turn it, tap its pen to write ----------
+let press = null;
+function slipAt(px, py) {        // the topmost slip under a point, and whether the point is on its pen
+  const { cs, ox, oy } = grid;
+  const gx = Math.floor((px - ox) / cs), gy = Math.floor((py - oy) / cs);
+  const order = slips.slice().sort((a, b) => b.z - a.z);
+  for (const s of order) {       // pens first: a 44 px square around each pen of a slip outside the box
+    if (inBox(s)) continue;
+    const o = s.turns[s.rot], cx = ox + (s.x + o.pen + 1) * cs - cs * 0.27, cy = oy + s.y * cs + cs * 0.27;
+    const half = Math.max(22, cs * 0.3);
+    if (Math.abs(px - cx) <= half && Math.abs(py - cy) <= half) {
+      const top = order.find(t => cellsOf(t).some(c => c[0] === gx && c[1] === gy));
+      if (!top || top === s) return { s, pen: true };
+    }
+  }
+  for (const s of order) if (cellsOf(s).some(c => c[0] === gx && c[1] === gy)) return { s, pen: false };
+  return null;
+}
+function snapOf(s) {
+  const { cs, ox, oy } = grid, o = s.turns[s.rot];
+  const x = Math.max(0, Math.min(grid.cols - o.w, Math.round((s.drag.x - ox) / cs)));
+  const y = Math.max(0, Math.min(grid.rows - o.h, Math.round((s.drag.y - oy) / cs)));
+  return { x, y };
+}
+cv.addEventListener("pointerdown", e => {
+  if (writing) { closeWriter(true); return; }
+  if (state !== "play" || press) return;
+  const hit = slipAt(e.clientX, e.clientY); if (!hit) return;
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  const { cs, ox, oy } = grid, s = hit.s;
+  press = { id: e.pointerId, s, pen: hit.pen, sx: e.clientX, sy: e.clientY, dx: e.clientX - (ox + s.x * cs), dy: e.clientY - (oy + s.y * cs), moved: false };
+});
+cv.addEventListener("pointermove", e => {
+  if (!press || e.pointerId !== press.id) return;
+  if (!press.moved && Math.hypot(e.clientX - press.sx, e.clientY - press.sy) < 8) return;
+  press.moved = true;
+  press.s.drag = { x: e.clientX - press.dx, y: e.clientY - press.dy };
+  press.s.z = ++zTop;
+  dirty = true;
+});
+function release(e) {
+  if (!press || e.pointerId !== press.id) return;
+  const p = press; press = null;
+  if (p.moved) {
+    const t = snapOf(p.s); p.s.drag = null;
+    if (state === "play") place(p.s, t.x, t.y); else dirty = true;
+    return;
+  }
+  if (e.type === "pointercancel" || state !== "play") return;
+  if (p.pen) openWriter(p.s); else turn(p.s);
+}
+cv.addEventListener("pointerup", release);
+cv.addEventListener("pointercancel", release);
+rulesBtn.addEventListener("click", () => { rulesOpen = hint.classList.contains("hidden"); hint.classList.toggle("hidden", !rulesOpen); layout(); });
+nextBtn.addEventListener("click", () => newLevel(level % TOTAL + 1));
+
+// ---------- loop: about 30 frames a second, and only while something changes ----------
+let last = 0, busy = false;
+function frame(t) {
+  if (t - last >= 30) {
+    last = t;
+    if (dirty || busy) busy = draw(t);
+  }
+  requestAnimationFrame(frame);
+}
+addEventListener("resize", () => layout());
+calm.addEventListener && calm.addEventListener("change", () => { dirty = true; });
+
+seed = 12345; lidGrain = Array.from({ length: 5 }, (_, k) => [(k + 0.6 + rnd() * 0.5) / 6, (rnd() - 0.5) * 0.25]);
+newLevel(level);
+requestAnimationFrame(t => { last = t; frame(t); });
+
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}
+</script>
+</body>
+</html>
