@@ -12,7 +12,7 @@
 (function () {
   "use strict";
   var KEY = "sleep.music", START_KEY = "sleep.music.started", LIMIT = 30 * 60 * 1000;
-  var VOLUME = 0.11, BEAT = 60 / 54;                       // about 54 beats a minute
+  var VOLUME = 0.35, BEAT = 60 / 54;                       // about 54 beats a minute
   var on = false;
   try { on = localStorage.getItem(KEY) === "on"; } catch (e) {}
 
