@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d1219">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Music box</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../icon-192.png">
+<script src="../../lang.js"></script>
+<script>document.title = sleepLang.tr("Music box", "Boîte à musique");</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #1d1219; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  button { font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em;
+    color: #efe3cc; background: #2e1e25; border: 1px solid #7d6248; border-radius: 6px;
+    min-width: 104px; height: 46px; padding: 0 14px; cursor: pointer; }
+  button:active { background: #24171d; }
+  button:focus-visible, #home:focus-visible { outline: 2px solid #efe3cc; outline-offset: 3px; }
+  #home { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 12px; line-height: 28px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; color: #bba597; text-decoration: none; }
+  #lvl { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 12px; line-height: 28px;
+    font: 13px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: #bba597; }
+  #tune { position: fixed; left: 0; right: 0; margin: 0; text-align: center; padding: 0 12px;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #e2d2bd; }
+  #tune small { display: block; font-size: 12.5px; color: #bba597; }
+  #rules { position: fixed; margin: 0; text-align: center; font: 13px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #d0bfae; }
+  #rules > span, #rules > span > span { display: block; text-wrap: balance; }
+  #tools { position: fixed; display: flex; justify-content: space-between; gap: 8px; }
+  #tools button { min-width: 0; padding: 0 12px; font-size: 13px; color: #d9c8b2; }
+  #rulesBtn { background: none !important; border-color: transparent !important; padding: 0 4px !important; }
+  #play { min-width: 112px !important; }
+  #vol i { display: inline-block; width: 4px; margin-left: 3px; background: #d9c8b2; border-radius: 1px; vertical-align: -1px; opacity: .3; }
+  #vol i:nth-of-type(1) { height: 6px; } #vol i:nth-of-type(2) { height: 10px; } #vol i:nth-of-type(3) { height: 14px; }
+  #vol i.on { opacity: 1; }
+  #end { position: fixed; left: 0; right: 0; display: flex; justify-content: center; }
+  .hidden { display: none !important; }
+  .gone { visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="home" href="../../index.html"><span class="en">‹ all games</span><span class="fr">‹ tous les jeux</span></a>
+<div id="lvl"></div>
+<p id="tune"></p>
+<p id="rules" class="hidden"><span class="en"><span>a music box cylinder with some pins missing.</span><span>a small socket under the cylinder marks a step that needs a pin.</span><span>tap that step to place a pin and hear it; slide up or down to change its note. tap a pin to lift it.</span><span>a dull pin is on the wrong note. play turns the cylinder.</span></span><span class="fr"><span>un cylindre de boîte à musique auquel il manque des picots.</span><span>une petite alvéole sous le cylindre marque un pas qui attend son picot.</span><span>touchez ce pas pour poser un picot et l’entendre&nbsp;; glissez vers le haut ou le bas pour changer de note. touchez un picot pour le retirer.</span><span>un picot terne est sur une mauvaise note. «&nbsp;écouter&nbsp;» fait tourner le cylindre.</span></span></p>
+<div id="tools"><button id="rulesBtn"><span class="en">rules</span><span class="fr">règles</span></button><button id="play"></button><button id="vol" aria-label="volume"><span class="en">volume</span><span class="fr">volume</span><i></i><i></i><i></i></button></div>
+<div id="end" class="hidden"><button id="next"><span class="en">next</span><span class="fr">suivant</span></button></div>
+<script>
+"use strict";
+// ---------- core: tunes and levels ----------
+let seed = 0;
+function rnd() { // mulberry32
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function seedFor(n) {            // a fixed scramble of a number
+  let h = Math.imul((n + 1) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+
+// Public-domain lullabies and folk tunes. Each phrase is written in LilyPond's relative notation:
+// the first word is the starting pitch, then notes (c d e f g a b, "is" sharp, "es"/"s" flat,
+// ' up and , down an octave), durations (4 quarter, 8 eighth, 16 sixteenth, dots), r for rests,
+// ~ for ties and | for bar lines. key is the tonic, bpm the speed of a quarter note.
+// Sources: traditional melodies as printed in the English and French Wikipedia articles on each
+// song, Brahms's Wiegenlied (1868), Beethoven's Ode to joy (1824) and Petzold's Minuet in G (1725).
+const TUNES = [
+  { id: "bunting", key: "c", bpm: 76, en: "Bye, baby bunting", fr: "Bye, baby bunting (comptine anglaise)", ph: [
+    "c' e2. | d2 f4 | e2. | d2. | e2 e4 | d2 f4 | e2. | c2 c4",
+    "c' e2. | d2 f4 | e2. | d2. | e2 e4 | d2 f4 | e2. | c2." ] },
+  { id: "twinkle", key: "c", bpm: 72, en: "Twinkle, twinkle, little star", fr: "Ah ! vous dirai-je, maman", whole: true, ph: [
+    "c' c4 c g' g | a a g2 | f4 f e e | d d c2",
+    "c'' g4 g f f | e e d2 | g4 g f f | e e d2" ] },
+  { id: "auclair", key: "c", bpm: 76, en: "Au clair de la lune (By the light of the moon)", fr: "Au clair de la lune", whole: true, ph: [
+    "c'' c4 c c d | e2 d | c4 e d d | c1",
+    "c'' d4 d d d | a2 a | d4 c b a | g1" ] },
+  { id: "mary", key: "c", bpm: 76, en: "Mary had a little lamb", fr: "Marie avait un petit agneau", whole: true, ph: [
+    "c' e4 d c d | e e e2 | d4 d d2 | e4 g g2",
+    "c' e4 d c d | e e e e | d d e d | c1" ] },
+  { id: "dodo", key: "c", bpm: 66, en: "Dodo, l’enfant do (French lullaby)", fr: "Dodo, l’enfant do", whole: true, ph: [
+    "c' e4 c e8 e c4 | d8 e f e d g e c",
+    "c' e4 c e8 e c4 | d8 e f e d g c,4" ] },
+  { id: "fontaine", key: "f", bpm: 60, en: "À la claire fontaine (At the clear fountain)", fr: "À la claire fontaine", ph: [
+    "c' f4 f8 a | a g a g | f4 f8 a | a g a4",
+    "c'' a4 a8 g | f a c a | c4 c8 a | f a g4",
+    "c' f4 f8 a | a g16 f a8 f | a4 a8 g16 f | a8 g f4" ] },
+  { id: "schlaf", key: "f", bpm: 60, en: "Sleep, baby, sleep", fr: "Schlaf, Kindlein, schlaf (berceuse allemande)", ph: [
+    "c'' a4 g8 g | f4 r8 c | a'8 a g g | f4 r8 c",
+    "c'' bes8 bes g g | c c a a | bes bes g g | c c a4 | bes4 g8 g | f2" ] },
+  { id: "frere", key: "f", bpm: 72, en: "Are you sleeping? (Frère Jacques)", fr: "Frère Jacques", ph: [
+    "c' f4 g a f | f g a f | a bes c2 | a4 bes c2",
+    "c'' c8 d c bes a4 f | c'8 d c bes a4 f | f c f2 | f4 c f2" ] },
+  { id: "row", key: "c", bpm: 69, en: "Row, row, row your boat", fr: "Row, row, row your boat (comptine anglaise)", ph: [
+    "c' c4. c4. | c4 d8 e4. | e4 d8 e4 f8 | g2.",
+    "c'' c8 c c g g g | e e e c c c | g'4 f8 e4 d8 | c2." ] },
+  { id: "brahms", key: "ees", bpm: 60, en: "Lullaby (Brahms, Wiegenlied)", fr: "Berceuse de Brahms (Wiegenlied)", ph: [
+    "g' g8 g | bes4. g8 g4 | bes4 r g8 bes | ees4 d4. c8 | c4 bes",
+    "c' f8 g | aes4 f f8 g | aes4 r f8 aes | d8 c bes4 d | ees4 r",
+    "c'' ees,8 ees | ees'2 c8 aes | bes2 g8 ees | aes4 bes c | bes2",
+    "c' ees8 ees | ees'2 c8 aes | bes2 g8 ees | aes4 g f | ees2." ] },
+  { id: "ode", key: "g", bpm: 72, en: "Ode to joy (Beethoven)", fr: "Ode à la joie (Beethoven)", ph: [
+    "c'' b4 b c d | d c b a | g g a b | b4. a8 a2",
+    "c'' b4 b c d | d c b a | g g a b | a4. g8 g2",
+    "c'' a4 a b g | a b8 c b4 g | a b8 c b4 a | g a d, b'" ] },
+  { id: "lavender", key: "g", bpm: 54, en: "Lavender’s blue", fr: "Lavender’s blue (chanson anglaise)", ph: [
+    "c'' g8 d' d | d c16 b a g | g8 e' e | e4.",
+    "c'' g8 d' d | d c16 b a g | c8 b a | g4." ] },
+  { id: "london", key: "f", bpm: 66, en: "London Bridge is falling down", fr: "London Bridge (comptine anglaise)", ph: [
+    "c'' c8. d16 c8 bes | a bes c4 | g8 a bes4 | a8 bes c4",
+    "c'' c8. d16 c8 bes | a bes c4 | g4 c | a8 f4." ] },
+  { id: "amazing", key: "g", bpm: 63, en: "Amazing grace", fr: "Amazing grace (cantique anglais)", ph: [
+    "c' d4 | g2 b8 g | b2 a4 | g2 e4 | d2",
+    "c' d4 | g2 b8 g | b2 a4 | d2",
+    "c'' b4 | d4. b8 d b | g2 d4 | e4. g8 g e | d2",
+    "c' d4 | g2 b8 g | b2 a4 | g2." ] },
+  { id: "auld", key: "f", bpm: 66, en: "Auld lang syne", fr: "Ce n’est qu’un au revoir (Auld lang syne)", ph: [
+    "c' c4 | f4. f8 f4 a | g4. f8 g4 a | f4. f8 a4 c | d2.",
+    "c'' d4 | c4. a8 a4 f | g4. f8 g4 a | f4. d8 d4 c | f2.",
+    "c'' d4 | c4. a8 a4 f | g4. f8 g4 d' | c4. a8 a4 c | d2." ] },
+  { id: "bergere", key: "c", bpm: 69, en: "Il était une bergère (There was a shepherdess)", fr: "Il était une bergère", ph: [
+    "g' g8 | c4 d8 e4 d8 | c4. g4 g8 | a4 a8 g8 g g | a4 a8 g4",
+    "g' g8 | c4 d8 e4 d8 | c4. g4 g'8 | e4 c8 d4 b8 | c4 c8 c4 g'8 | e4 c8 d4 b8 | c4." ] },
+  { id: "dagobert", key: "g", bpm: 69, en: "Le bon roi Dagobert (Good King Dagobert)", fr: "Le bon roi Dagobert", ph: [
+    "c'' b8 | b4 a8 a4 g8 | g4. a | b8 c b a g a | g4.",
+    "c'' g8 a | b4 b8 b c d | a4 a8 a g a | b4 b8 b c d | a4 a8 a4",
+    "c'' b8 | b4 a8 a4 g8 | g4. a | b8 c b a g a | g4.~ g4" ] },
+  { id: "pont", key: "g", bpm: 72, en: "Sur le pont d’Avignon (On the bridge of Avignon)", fr: "Sur le pont d’Avignon", ph: [
+    "c' g'8 g g4 | a8 a a4 | b8. c16 d8 g, | fis8. g16 a8 d,",
+    "c' g'8 g g4 | a8 a a4 | b8. c16 d8 g, | a fis g" ] },
+  { id: "pleut", key: "f", bpm: 69, en: "Il pleut, il pleut, bergère (It is raining, shepherdess)", fr: "Il pleut, il pleut, bergère", ph: [
+    "a' a8 | c4 a8 c4 a8 | f4. c4 r8 | f8 e f g4 g8 | a2.",
+    "a' a8 g a bes4 bes8 | c4. a4 r8 | c8 d c bes4 a8 | a4. g4",
+    "a' g8 a g bes4 bes8 | a4. c4 r8 | bes8 a g a4 f8 | a4. g4",
+    "c'' a8 | c4 a8 c4 a8 | bes4. d | c8 d c g4 a8 | f4." ] },
+  { id: "minuet", key: "g", bpm: 72, en: "Minuet in G (Petzold)", fr: "Menuet en sol (Petzold)", ph: [
+    "c'' d4 g,8 a b c | d4 g, g | e'4 c8 d e fis | g4 g, g",
+    "c'' c4 d8 c b a | b4 c8 b a g | fis4 g8 a b g | a2.",
+    "c'' c4 d8 c b a | b4 c8 b a g | a4 b8 a g fis | g2." ] },
+];
+
+// a phrase becomes notes on a diatonic comb: deg 0 is the tonic, 7 the octave above, -1 the step below
+const MAJ = [0, 2, 4, 5, 7, 9, 11];
+const semisOf = d => MAJ[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7);
+function pitchOf(name) {         // "fis" → { step, semi } in octave 0
+  const m = /^([a-g])(isis|eses|is|es|s)?$/.exec(name);
+  const L = "cdefgab".indexOf(m[1]), acc = m[2] ? (m[2].startsWith("is") ? m[2].length / 2 : -(m[2] === "s" ? 1 : m[2].length / 2)) : 0;
+  return { step: L, semi: MAJ[L] + acc };
+}
+function parsePhrase(src, key) {
+  const words = src.trim().split(/\s+/), tonic = pitchOf(key), notes = [], bars = [];
+  const ref = /^([a-g])([',]*)$/.exec(words[0]);
+  let prev = "cdefgab".indexOf(ref[1]) + 7 * (3 + (ref[2].match(/'/g) || []).length - (ref[2].match(/,/g) || []).length);
+  let t = 0, len = 4, tie = false;
+  for (const w of words.slice(1)) {
+    if (w === "|") { bars.push(t); continue; }
+    const r = /^r(\d+)?(\.*)$/.exec(w);
+    const m = r ? null : /^([a-g](?:isis|eses|is|es|s)?)([',]*)(\d+)?(\.*)(~?)$/.exec(w);
+    if (!r && !m) throw new Error("cannot read " + w);
+    const num = r ? r[1] : m[3], dots = (r ? r[2] : m[4]).length;
+    if (num) len = 16 / +num * (dots === 1 ? 1.5 : dots === 2 ? 1.75 : 1);
+    else if (dots) len = len * 1.5;
+    if (r) { t += len; tie = false; continue; }
+    const p = pitchOf(m[1]);
+    let s = prev + ((p.step - (prev % 7) + 10) % 7) - 3;              // the nearest note of that name
+    for (const ch of m[2]) s += ch === "'" ? 7 : -7;
+    prev = s;
+    const oct = Math.floor(s / 7), deg = s - (tonic.step + 7 * 4);
+    const semi = p.semi + 12 * oct - (tonic.semi + 48);
+    if (semi !== semisOf(deg)) throw new Error("note outside the key: " + w + " in " + src);
+    if (tie && notes.length && notes[notes.length - 1].deg === deg) notes[notes.length - 1].len += len;
+    else notes.push({ t, len, deg });
+    tie = m[5] === "~";
+    t += len;
+  }
+  return { notes, bars, end: t };
+}
+const gcd = (a, b) => b ? gcd(b, a % b) : a;
+
+// every phrase of every tune, the tunes with short phrases also whole, and each in two keys;
+// short phrases also slowed down (every note twice as long)
+const PHRASE_FR = ["première phrase", "deuxième phrase", "troisième phrase", "quatrième phrase"];
+const PHRASE_EN = ["first phrase", "second phrase", "third phrase", "fourth phrase"];
+function buildPieces() {
+  const out = [];
+  for (const tune of TUNES) {
+    const parts = tune.ph.map(src => parsePhrase(src, tune.key));
+    const list = parts.map((p, k) => ({ p, k }));
+    if (tune.whole) {            // the phrases one after the other
+      const notes = [], bars = []; let t = 0;
+      for (const p of parts) {
+        for (const n of p.notes) notes.push({ t: t + n.t, len: n.len, deg: n.deg });
+        bars.push(t); for (const b of p.bars) bars.push(t + b);
+        t += p.end;
+      }
+      list.push({ p: { notes, bars, end: t }, k: -1 });
+    }
+    for (const { p, k } of list) {
+      let unit = 0;
+      for (const n of p.notes) unit = gcd(unit, gcd(n.t, n.len));
+      for (const b of p.bars) unit = gcd(unit, b);
+      const cols = Math.round(p.end / unit);
+      for (let v = 0; v < 2; v++) out.push({ tune, k, p, unit, cols, aug: false, v });
+      if (cols <= 16 && k >= 0) out.push({ tune, k, p, unit, cols: cols * 2, aug: true, v: 0 });
+    }
+  }
+  return out;
+}
+const PIECES = (() => {
+  const all = buildPieces();
+  for (let i = 0; i < all.length; i++) {
+    const q = all[i], n = q.p.notes.length;
+    let lo = 99, hi = -99; for (const x of q.p.notes) { lo = Math.min(lo, x.deg); hi = Math.max(hi, x.deg); }
+    seed = seedFor(i * 7 + 3);
+    q.score = n + q.cols * 0.25 + (q.unit === 1 ? 3 : 0) + (hi - lo) * 0.6 + (q.aug ? 2 : 0) + q.v * 2 + (q.k < 0 ? 3 : q.k) + rnd() * 5;
+  }
+  all.sort((a, b) => a.score - b.score);
+  for (let i = 1; i < all.length; i++) {          // the same tune never twice in a row
+    if (all[i].tune !== all[i - 1].tune) continue;
+    for (let j = i + 1; j < all.length; j++)
+      if (all[j].tune !== all[i - 1].tune && (i + 1 >= all.length || all[j].tune !== all[i + 1].tune || j === i + 1)) {
+        [all[i], all[j]] = [all[j], all[i]]; break;
+      }
+  }
+  return all;
+})();
+const TOTAL = PIECES.length;
+
+// key of the original arrangement (tonic as a shift from C), and of the transposed one
+const KEY_SHIFT = { c: 0, f: 5, g: -5, ees: 3 };
+const hardFor = lv => lv >= 15 && lv % 5 === 0;      // every fifth level: no sockets on the cylinder
+
+// level lv: the notes on the cylinder, which of them are missing, the comb and the key
+function levelData(lv) {
+  const q = PIECES[lv - 1], t = TOTAL > 1 ? (lv - 1) / (TOTAL - 1) : 0, hard = hardFor(lv);
+  seed = seedFor(lv * 31 + 11);
+  const k = q.aug ? 2 : 1;
+  const notes = q.p.notes.map(n => ({ c: n.t / q.unit * k, len: n.len / q.unit * k, deg: n.deg }));
+  const bars = q.p.bars.map(b => b / q.unit * k).filter(b => b > 0 && b < q.cols);
+  let lo = 99, hi = -99; for (const x of notes) { lo = Math.min(lo, x.deg); hi = Math.max(hi, x.deg); }
+  const span = hi - lo + 1, extra = lv <= 20 ? 0 : Math.round(1 + t * 3);
+  const rows = Math.min(12, Math.max(8, span + extra));
+  const below = ri(Math.max(0, Math.floor((rows - span) / 2) - 1), Math.min(rows - span, Math.ceil((rows - span) / 2) + 1));
+  const low = lo - below;
+  // how many pins are missing
+  const n = notes.length;
+  let m = lv <= 6 ? 2 : lv <= 14 ? (lv % 2 ? 3 : 2) : Math.round(n * (0.16 + 0.3 * t));
+  if (hard) m = Math.min(m, Math.max(3, Math.round(n * 0.28)));
+  m = Math.max(2, Math.min(m, n - 4));
+  // which: spread out, never two neighbours in the early levels
+  const order = shuffle([...Array(n).keys()]), miss = [];
+  const apart = lv <= 40 || hard;
+  for (const i of order) {
+    if (miss.length === m) break;
+    if (apart && miss.some(j => Math.abs(j - i) === 1)) continue;
+    miss.push(i);
+  }
+  for (const i of order) { if (miss.length === m) break; if (!miss.includes(i)) miss.push(i); }
+  miss.sort((a, b) => a - b);
+  // the key: the tune's own, or moved a few steps
+  let shift = KEY_SHIFT[q.tune.key] || 0;
+  if (q.v === 1) shift += [2, -2, 3, -3, 4, -4][ri(0, 5)];
+  while (72 + shift + semisOf(hi) > 93) shift -= 12;
+  while (72 + shift + semisOf(lo) < 62) shift += 12;
+  return {
+    lv, tune: q.tune, phrase: q.k, aug: q.aug, cols: q.cols, notes, bars, missing: miss.map(i => notes[i].c),
+    low, rows, lo, hi, root: 72 + shift, hard, showRange: lv <= 40 && !hard,
+    colSec: 60 / q.tune.bpm * q.unit / 4 * (q.aug ? 0.75 : 1),
+  };
+}
+// ---------- end core ----------
+
+// ---------- look ----------
+const VELVET = "#1d1219", VELVET2 = "#2a1a24";
+const WALNUT = "#4b2e1d", WALNUT_D = "#36200f", WALNUT_L = "#64402a";
+const BRASS = ["#6e5222", "#9b7a39", "#b99550", "#a5843f", "#7a5b26"];   // top edge → highlight → bottom edge
+const IVORY = "#f6eedb", IVORY_D = "#cfc3a6", DULL = "#86796a", DULL_D = "#5f5548";
+const STEEL = "#c9c2b0", STEEL_D = "#8d8572";
+
+// ---------- dom ----------
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const endBox = document.getElementById("end");
+const nextBtn = document.getElementById("next");
+const lvlLabel = document.getElementById("lvl");
+const tuneLabel = document.getElementById("tune");
+const rulesText = document.getElementById("rules");
+const tools = document.getElementById("tools");
+const rulesBtn = document.getElementById("rulesBtn");
+const playBtn = document.getElementById("play");
+const volBtn = document.getElementById("vol");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+const store = {
+  get(k) { try { return localStorage.getItem("musicbox." + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem("musicbox." + k, v); } catch (e) {} },
+};
+
+// ---------- sound: a soft plucked steel tooth, made with WebAudio after the first tap ----------
+const VOLUMES = [0.28, 0.5, 0.8];
+let volume = Math.min(2, Math.max(0, (parseInt(store.get("volume"), 10) || 2) - 1));
+let ac = null, master = null, musicHeld = false, holdUntil = 0, holdTimer = 0;
+function ensureAudio() {
+  if (!ac) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      ac = new AC();
+      master = ac.createGain(); master.gain.value = VOLUMES[volume];
+      const comp = ac.createDynamicsCompressor();
+      comp.threshold.value = -20; comp.knee.value = 12; comp.ratio.value = 4;
+      master.connect(comp); comp.connect(ac.destination);
+    } catch (e) { ac = null; return null; }
+  }
+  if (ac.state === "suspended") ac.resume().catch(() => {});
+  return ac;
+}
+// the suite's background music rests while the box plays, and comes back after the last note fades
+function holdMusic(ms) {
+  holdUntil = Math.max(holdUntil, performance.now() + ms);
+  if (!musicHeld) { musicHeld = true; try { window.sleepMusic && sleepMusic.pause(); } catch (e) {} }
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(releaseMusic, holdUntil - performance.now() + 50);
+}
+function releaseMusic() {
+  if (!musicHeld || performance.now() < holdUntil) return;
+  musicHeld = false;
+  try { window.sleepMusic && sleepMusic.resume(); } catch (e) {}
+}
+const freqOf = deg => 440 * Math.pow(2, (L.root + semisOf(deg) - 69) / 12);
+// sine fundamental with a few inharmonic partials (the modes of a clamped steel tooth), fast attack, long decay
+const BRIGHT = [[1, 1, 2.6], [2, 0.06, 1.1], [4.2, 0.045, 0.45], [6.27, 0.035, 0.22], [9.4, 0.012, 0.12]];
+const MUTED = [[1, 1, 0.6], [2, 0.03, 0.25]];
+function pluck(deg, when, dull, bus) {
+  if (!ac) return;
+  const f = freqOf(deg), dec = Math.min(1.3, Math.max(0.6, Math.pow(700 / f, 0.4)));
+  const out = ac.createGain();
+  out.gain.value = 0.3 * Math.min(1, Math.pow(600 / f, 0.3)) * (dull ? 0.65 : 1);
+  out.connect(bus || master);
+  for (const [r, a, d] of dull ? MUTED : BRIGHT) {
+    if (f * r > 9000) continue;
+    const o = ac.createOscillator(), g = ac.createGain(), end = when + d * dec;
+    o.frequency.value = f * r;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(a, when + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, end);
+    o.connect(g); g.connect(out);
+    o.start(when); o.stop(end + 0.05);
+  }
+}
+function tapNote(deg, dull) {    // one note now, from a tap
+  if (!ensureAudio()) return;
+  pluck(deg, ac.currentTime + 0.01, dull);
+  holdMusic(dull ? 900 : 3400);
+}
+function showVolume() {
+  volBtn.querySelectorAll("i").forEach((el, i) => el.classList.toggle("on", i <= volume));
+}
+
+// ---------- level state ----------
+let level = Math.min(TOTAL, Math.max(1, parseInt(store.get("level"), 10) || 1));
+let L, fixed, missing, editable, player, state, wonAt, dirty = true;
+// fixed: col → deg of the pins already on the cylinder; missing: col → deg of the pins to find;
+// player: col → deg of the pins placed by the player
+let glow = new Map();            // col → time (ms) of its last pluck, for a short soft glow
+
+function newLevel(lv) {
+  stopPlay(false);
+  level = lv;
+  L = levelData(lv);
+  lvlLabel.textContent = lv + " / " + TOTAL;
+  fixed = new Map(); missing = new Map(); player = new Map(); glow = new Map();
+  for (const n of L.notes) (L.missing.includes(n.c) ? missing : fixed).set(n.c, n.deg);
+  editable = new Set();
+  for (let c = 0; c < L.cols; c++) if (L.hard ? !fixed.has(c) : missing.has(c)) editable.add(c);
+  try {
+    const b = JSON.parse(store.get("board"));
+    if (b && b.lv === lv && Array.isArray(b.p))
+      for (const [c, d] of b.p) if (editable.has(c) && d >= L.low && d < L.low + L.rows) player.set(c, d);
+  } catch (e) {}
+  state = "play"; wonAt = 0;
+  const name = sleepLang.tr(L.tune.en, L.tune.fr);
+  const part = L.phrase < 0 ? sleepLang.tr("the whole tune", "l’air entier") : sleepLang.tr(PHRASE_EN[L.phrase], PHRASE_FR[L.phrase]);
+  tuneLabel.innerHTML = "";
+  tuneLabel.append(name + " · " + part + (L.aug ? sleepLang.tr(", slowly", ", lentement") : ""));
+  if (L.hard) {
+    const s = document.createElement("small");
+    s.textContent = sleepLang.tr("this cylinder has no sockets: listen for the gaps.", "ce cylindre n’a pas d’alvéoles : écoutez où sont les vides.");
+    tuneLabel.append(s);
+  }
+  endBox.classList.add("hidden"); tools.classList.remove("gone");
+  rulesText.classList.toggle("hidden", lv !== 1);
+  rulesBtn.classList.toggle("gone", lv === 1);
+  setPlayLabel();
+  layout();
+  check(false);
+}
+
+function check(fresh) {
+  dirty = true;
+  if (fresh) store.set("board", JSON.stringify({ lv: level, p: [...player] }));
+  if (state !== "play") return;
+  for (const [c, d] of missing) if (player.get(c) !== d) return;
+  for (const c of player.keys()) if (!missing.has(c)) return;
+  state = "won"; wonAt = performance.now();
+  store.set("level", String(level % TOTAL + 1));           // progress is kept the moment the level is done
+  stopPlay(false);
+  tools.classList.add("gone");
+  setTimeout(() => { if (state === "won") startPlay(true); }, 700);
+}
+const isWrong = c => player.has(c) && missing.get(c) !== player.get(c);
+
+// ---------- playing the cylinder ----------
+let play = null;                 // { start (ms), colSec, bus, final }
+function startPlay(final) {
+  stopPlay(false);
+  const colSec = L.colSec * (final ? 1.2 : 1);
+  const lead = 0.25, total = L.cols * colSec;
+  play = { start: performance.now() + lead * 1000, colSec, final, bus: null, done: 0, lastCol: -1 };
+  if (ensureAudio()) {
+    const bus = ac.createGain(); bus.connect(master); play.bus = bus;
+    const t0 = ac.currentTime + lead;
+    const pins = [...fixed, ...player];
+    for (const [c, d] of pins) pluck(d, t0 + c * colSec, isWrong(c), bus);
+    holdMusic((lead + total) * 1000 + 2800);
+  }
+  play.done = play.start + total * 1000 + (final ? 1400 : 300);
+  setPlayLabel();
+}
+function stopPlay(label = true) {
+  if (!play) return;
+  if (play.bus && ac) {
+    const bus = play.bus, now = ac.currentTime;
+    bus.gain.setValueAtTime(bus.gain.value, now);
+    bus.gain.linearRampToValueAtTime(0, now + 0.15);
+    setTimeout(() => { try { bus.disconnect(); } catch (e) {} }, 400);
+    holdUntil = performance.now() + 400; clearTimeout(holdTimer); holdTimer = setTimeout(releaseMusic, 450);
+  }
+  play = null; dirty = true;
+  if (label) setPlayLabel();
+}
+function setPlayLabel() {
+  playBtn.innerHTML = play && !play.final
+    ? '<span class="en">stop</span><span class="fr">arrêter</span>'
+    : '<span class="en">play</span><span class="fr">écouter</span>';
+}
+function tickPlay(now) {
+  if (!play) return;
+  const col = Math.floor((now - play.start) / 1000 / play.colSec);
+  for (let c = play.lastCol + 1; c <= Math.min(col, L.cols - 1); c++)
+    if (fixed.has(c) || player.has(c)) glow.set(c, now);
+  play.lastCol = Math.max(play.lastCol, col);
+  if (now >= play.done) {
+    const final = play.final;
+    play = null; setPlayLabel(); dirty = true;
+    if (final && state === "won") {
+      endBox.classList.remove("hidden"); nextBtn.focus({ preventScroll: true });
+    }
+  }
+}
+
+// ---------- layout ----------
+let W, H, dpr, box, bands, per, colW, rowH, combW, railH, gapH, frame;
+function layout() {
+  W = innerWidth; H = innerHeight; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+  const top = 44;
+  tuneLabel.style.top = top + "px";
+  const tuneH = tuneLabel.offsetHeight + 10;
+  const bottom = 80;
+  frame = W < 500 ? 8 : 12; railH = 12; gapH = W < 500 ? 8 : 12; combW = W < 500 ? 18 : 26;
+  const aw = Math.min(W - 16, 1000) - 2 * frame - combW;
+  // rules on level 1 take room below the box
+  rulesText.style.width = Math.min(W - 24, 460) + "px";
+  rulesText.style.left = Math.round((W - Math.min(W - 24, 460)) / 2) + "px";
+  const rh = rulesText.classList.contains("hidden") ? 0 : rulesText.offsetHeight + 10;
+  const ah = H - top - tuneH - bottom - rh - 2 * frame;
+  let best = null;
+  for (let b = 1; b <= 4; b++) {
+    const p = Math.ceil(L.cols / b);
+    const cw = Math.min(64, aw / p);
+    const rhh = Math.min(W < 500 ? 32 : 40, (ah - b * railH - (b - 1) * gapH) / (b * L.rows));
+    if (cw < 22 && b < 4) continue;
+    const score = Math.min(cw / 1.3, rhh) - b * 0.4;
+    if (!best || score > best.score) best = { b, p, cw, rhh, score };
+  }
+  bands = best.b; per = best.p; colW = Math.floor(best.cw); rowH = Math.max(10, Math.floor(best.rhh));
+  const bw = per * colW + combW + 2 * frame;
+  const bandH = L.rows * rowH + railH;
+  const bh = bands * bandH + (bands - 1) * gapH + 2 * frame;
+  const free = H - top - tuneH - bottom - rh - bh;
+  box = { x: Math.round((W - bw) / 2), y: Math.round(top + tuneH + Math.max(0, free * 0.35)), w: bw, h: bh, bandH };
+  const below = box.y + bh + 12;
+  rulesText.style.top = below + "px";
+  tools.style.top = (below + rh) + "px";
+  const tw = Math.min(W - 24, Math.max(bw, 330));
+  tools.style.left = Math.round((W - tw) / 2) + "px"; tools.style.width = tw + "px";
+  endBox.style.top = (below + rh) + "px";
+  dirty = true;
+}
+const bandOf = c => Math.floor(c / per);
+const colX = c => box.x + frame + combW + (c - bandOf(c) * per + 0.5) * colW;
+const bandTop = b => box.y + frame + b * (box.bandH + gapH);
+const rowY = (b, d) => bandTop(b) + (L.rows - 1 - (d - L.low) + 0.5) * rowH;
+
+// ---------- drawing ----------
+function draw(now) {
+  dirty = false;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const bg = ctx.createRadialGradient(W / 2, H * 0.45, 40, W / 2, H * 0.45, Math.max(W, H) * 0.75);
+  bg.addColorStop(0, VELVET2); bg.addColorStop(1, VELVET);
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  // the walnut case, with a little grain
+  ctx.fillStyle = WALNUT; roundRect(box.x, box.y, box.w, box.h, 8); ctx.fill();
+  ctx.save(); roundRect(box.x, box.y, box.w, box.h, 8); ctx.clip();
+  seed = 12345;
+  for (let i = 0; i < box.h / 5; i++) {
+    ctx.fillStyle = rnd() < 0.5 ? WALNUT_D : WALNUT_L; ctx.globalAlpha = 0.35;
+    const y = box.y + rnd() * box.h, x = box.x + rnd() * box.w * 0.6;
+    ctx.fillRect(x, y, box.w * (0.2 + rnd() * 0.5), 1);
+  }
+  ctx.restore(); ctx.globalAlpha = 1;
+  ctx.strokeStyle = WALNUT_D; ctx.lineWidth = 2; roundRect(box.x + 1, box.y + 1, box.w - 2, box.h - 2, 8); ctx.stroke();
+
+  const playCol = play ? (now - play.start) / 1000 / play.colSec : -1;
+  const pinR = Math.max(3.5, Math.min(colW * 0.3, rowH * 0.4, 12));
+  for (let b = 0; b < bands; b++) {
+    const y0 = bandTop(b), c0 = b * per, c1 = Math.min(L.cols, c0 + per), x0 = box.x + frame + combW, x1 = x0 + (c1 - c0) * colW;
+    const h = L.rows * rowH;
+    // the brass cylinder, shaded to look round
+    const g = ctx.createLinearGradient(0, y0, 0, y0 + h);
+    BRASS.forEach((col, i) => g.addColorStop(i / (BRASS.length - 1), col));
+    ctx.fillStyle = g; ctx.fillRect(x0, y0, x1 - x0, h);
+    // rows outside the tune's range, darker (early levels)
+    if (L.showRange) {
+      ctx.fillStyle = "rgba(34,20,10,0.42)";
+      for (let d = L.low; d < L.low + L.rows; d++)
+        if (d < L.lo || d > L.hi) ctx.fillRect(x0, rowY(b, d) - rowH / 2, x1 - x0, rowH);
+    }
+    // grooves: one per comb tooth; the tonic's a little deeper
+    for (let d = L.low; d < L.low + L.rows; d++) {
+      const y = Math.round(rowY(b, d)) + 0.5;
+      ctx.strokeStyle = ((d % 7) + 7) % 7 === 0 ? "rgba(52,34,10,0.55)" : "rgba(52,34,10,0.22)";
+      ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    }
+    // steps: faint lines, bar lines stronger; socket columns a touch lighter
+    for (let c = c0; c <= c1; c++) {
+      const x = Math.round(x0 + (c - c0) * colW) + 0.5;
+      if (c > c0 && c < c1) {
+        ctx.strokeStyle = L.bars.includes(c) ? "rgba(60,38,12,0.5)" : "rgba(60,38,12,0.13)";
+        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + h); ctx.stroke();
+      }
+      if (c < c1 && !L.hard && missing.has(c)) {
+        ctx.fillStyle = "rgba(255,240,205,0.13)"; ctx.fillRect(x0 + (c - c0) * colW + 1, y0, colW - 1, h);
+      }
+    }
+    // the rail under the cylinder, with sockets for the missing pins
+    ctx.fillStyle = WALNUT_D; ctx.fillRect(x0, y0 + h, x1 - x0, railH);
+    if (!L.hard) for (const c of missing.keys()) {
+      if (bandOf(c) !== b) continue;
+      const x = colX(c), y = y0 + h + railH / 2;
+      ctx.fillStyle = "#16100b"; ctx.strokeStyle = BRASS[2]; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.ellipse(x, y, Math.min(5, colW * 0.2), 3.2, 0, 0, 7); ctx.fill(); ctx.stroke();
+    }
+    // the comb: one steel tooth per groove, long and wide for low notes
+    const cx0 = box.x + frame, base = Math.round(combW * 0.35);
+    ctx.fillStyle = STEEL_D; ctx.fillRect(cx0, y0, base, h);
+    ctx.fillStyle = "#6f6858"; ctx.fillRect(cx0 + base - 1, y0, 1, h);
+    const pc = Math.floor(playCol);
+    for (let d = L.low; d < L.low + L.rows; d++) {
+      const y = rowY(b, d), k = (d - L.low) / Math.max(1, L.rows - 1);
+      const lit = play && pc >= 0 && pc < L.cols && bandOf(pc) === b && pinAt(pc) === d && playCol - pc < 0.6;
+      const th = Math.max(2, Math.min(7, rowH * (0.3 - k * 0.1)));   // low teeth are wider
+      ctx.fillStyle = lit ? "#fff4da" : STEEL; ctx.fillRect(cx0 + base, y - th / 2, combW - base, th);
+      ctx.fillStyle = STEEL_D; ctx.fillRect(cx0 + base, y + th / 2 - 1, combW - base, 1);
+    }
+    // the playing line
+    if (play && playCol >= c0 && playCol < c1) {
+      const x = x0 + (playCol - c0) * colW;
+      ctx.fillStyle = "rgba(255,244,218,0.55)"; ctx.fillRect(x - 1, y0, 2, h);
+    }
+  }
+  // pins
+  const drawPin = (c, d, kind) => {
+    const b = bandOf(c), x = colX(c), y = rowY(b, d);
+    const lt = glow.get(c), gl = lt ? Math.max(0, 1 - (now - lt) / 600) : 0;
+    if (gl > 0 && kind !== "dull" && !calm.matches) {      // a short soft glow as the tooth plucks it
+      ctx.fillStyle = "rgba(255,240,200," + (0.45 * gl).toFixed(3) + ")";
+      ctx.beginPath(); ctx.arc(x, y, pinR * 2.1, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = "rgba(40,24,6,0.45)"; ctx.beginPath(); ctx.arc(x + 1, y + 1.5, pinR, 0, 7); ctx.fill();
+    ctx.fillStyle = kind === "dull" ? DULL_D : IVORY_D; ctx.beginPath(); ctx.arc(x, y, pinR, 0, 7); ctx.fill();
+    ctx.fillStyle = kind === "dull" ? DULL : IVORY; ctx.beginPath(); ctx.arc(x - pinR * 0.15, y - pinR * 0.15, pinR * 0.78, 0, 7); ctx.fill();
+  };
+  for (const [c, d] of fixed) drawPin(c, d, "fixed");
+  for (const [c, d] of player) drawPin(c, d, isWrong(c) ? "dull" : "ok");
+}
+function pinAt(c) { return fixed.has(c) ? fixed.get(c) : player.has(c) ? player.get(c) : null; }
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+}
+
+// ---------- input: tap a step to set its pin, slide to change the note, tap the pin to lift it ----------
+let press = null;
+function hit(x, y) {             // → { c, d } for an editable step, { fixedCol } for a pin already there, or null
+  for (let b = 0; b < bands; b++) {
+    const y0 = bandTop(b) - gapH / 2, y1 = bandTop(b) + box.bandH + gapH / 2;
+    if (y < y0 || y > y1) continue;
+    const rel = (x - box.x - frame - combW) / colW, cIn = Math.floor(rel) + b * per;
+    let d = L.low + L.rows - 1 - Math.floor((y - bandTop(b)) / rowH);
+    d = Math.max(L.low, Math.min(L.low + L.rows - 1, d));
+    // nearest editable step in this band, within reach (sockets reach a little further)
+    let best = -1, bd = 1e9;
+    for (const c of editable) {
+      if (bandOf(c) !== b) continue;
+      const dx = Math.abs(colX(c) - x);
+      if (dx < bd) { bd = dx; best = c; }
+    }
+    const reach = L.hard ? colW * 0.5 : Math.max(colW * 1.2, 26);
+    if (best >= 0 && bd <= reach && !(fixed.has(cIn) && Math.abs(colX(cIn) - x) < bd)) return { c: best, d, b };
+    if (fixed.has(cIn)) return { fixedCol: cIn };
+    return null;
+  }
+  return null;
+}
+const yToDeg = (b, y) => Math.max(L.low, Math.min(L.low + L.rows - 1, L.low + L.rows - 1 - Math.floor((y - bandTop(b)) / rowH)));
+cv.addEventListener("pointerdown", e => {
+  ensureAudio();
+  if (state !== "play" || press) return;
+  const h = hit(e.clientX, e.clientY);
+  if (!h) return;
+  if (h.fixedCol !== undefined) { tapNote(fixed.get(h.fixedCol), false); glow.set(h.fixedCol, performance.now()); dirty = true; return; }
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  const had = player.get(h.c);
+  press = { id: e.pointerId, c: h.c, b: h.b, y: e.clientY, moved: false, lift: had === h.d, d: h.d };
+  if (had !== h.d) setPin(h.c, h.d);
+});
+cv.addEventListener("pointermove", e => {
+  if (!press || e.pointerId !== press.id) return;
+  if (Math.abs(e.clientY - press.y) > 6) press.moved = true;
+  const d = yToDeg(press.b, e.clientY);
+  if (d !== press.d) { press.d = d; press.lift = false; setPin(press.c, d); }
+});
+function release(e) {
+  if (!press || e.pointerId !== press.id) return;
+  const p = press; press = null;
+  if (p.lift && !p.moved) { player.delete(p.c); dirty = true; }
+  check(true);
+}
+cv.addEventListener("pointerup", release);
+cv.addEventListener("pointercancel", release);
+function setPin(c, d) {
+  if (play && !play.final) stopPlay();
+  player.set(c, d);
+  glow.set(c, performance.now());
+  tapNote(d, isWrong(c));
+  dirty = true;
+}
+
+playBtn.addEventListener("click", () => {
+  ensureAudio();
+  if (state !== "play") return;
+  if (play) stopPlay(); else startPlay(false);
+});
+volBtn.addEventListener("click", () => {
+  volume = (volume + 1) % VOLUMES.length;
+  store.set("volume", String(volume + 1));
+  showVolume();
+  if (ensureAudio()) { master.gain.setValueAtTime(VOLUMES[volume], ac.currentTime); tapNote(L.lo + 4 <= L.hi ? L.lo + 4 : L.lo, false); }
+});
+rulesBtn.addEventListener("click", () => { rulesText.classList.toggle("hidden"); layout(); });
+nextBtn.addEventListener("click", () => { ensureAudio(); newLevel(level % TOTAL + 1); });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return;
+  const final = play && play.final;
+  stopPlay();
+  if (final && state === "won") endBox.classList.remove("hidden");
+});
+
+// ---------- loop: about 30 frames a second, and only while something changes ----------
+let last = 0;
+function loop(t) {
+  if (t - last >= 30) {
+    last = t;
+    tickPlay(t);
+    let glowing = false;
+    for (const v of glow.values()) if (t - v < 650) { glowing = true; break; }
+    if (dirty || play || glowing) draw(t);
+  }
+  requestAnimationFrame(loop);
+}
+addEventListener("resize", () => { layout(); });
+
+showVolume();
+newLevel(level);
+requestAnimationFrame(t => { last = t; loop(t); });
+
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("../../sw.js").catch(() => {}); } catch (e) {}
+</script>
+</body>
+</html>
